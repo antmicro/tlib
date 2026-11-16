@@ -6998,7 +6998,7 @@ static int disas_neon_data_insn(CPUState *env, DisasContext *s, uint32_t insn)
                         }
                         break;
                     case NEON_2RM_VCVT_F16_F32:
-                        if(!arm_feature(env, ARM_FEATURE_VFP_FP16) || q || (rm & 1)) {
+                        if(!(arm_feature(env, ARM_FEATURE_VFP_FP16) || arm_feature(env, ARM_FEATURE_VFP4)) || q || (rm & 1)) {
                             return 1;
                         }
                         tmp = tcg_temp_new_i32();
@@ -7021,7 +7021,7 @@ static int disas_neon_data_insn(CPUState *env, DisasContext *s, uint32_t insn)
                         tcg_temp_free_i32(tmp);
                         break;
                     case NEON_2RM_VCVT_F32_F16:
-                        if(!arm_feature(env, ARM_FEATURE_VFP_FP16) || q || (rd & 1)) {
+                        if(!(arm_feature(env, ARM_FEATURE_VFP_FP16) || arm_feature(env, ARM_FEATURE_VFP4)) || q || (rd & 1)) {
                             return 1;
                         }
                         tmp3 = tcg_temp_new_i32();
