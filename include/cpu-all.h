@@ -629,8 +629,7 @@ target_phys_addr_t cpu_get_phys_page_debug(CPUState *env, target_ulong addr);
 uint64_t cpu_get_state_for_memory_transaction(CPUState *env, target_ulong addr, int access_type);
 
 /* MMIO pages are identified by a combination of an IO device index and
-   3 flags.  The ROMD code stores the page ram offset in iotlb entry,
-   so only a limited number of ids are avaiable.  */
+   3 flags. Only a limited number of ids are available.  */
 
 #define IO_MEM_NB_ENTRIES (1 << (TARGET_PAGE_BITS - IO_MEM_SHIFT))
 

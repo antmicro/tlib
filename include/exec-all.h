@@ -342,7 +342,7 @@ static inline tb_page_addr_t get_page_addr_code(CPUState *env1, target_ulong add
     }
 
     pd = env1->tlb_table[mmu_idx][page_index].addr_code & ~TARGET_PAGE_MASK;
-    if(unlikely(pd > IO_MEM_ROM && !(pd & IO_MEM_ROMD) && !(pd & IO_MEM_EXECUTABLE_IO))) {
+    if(unlikely(pd > IO_MEM_ROM && !(pd & IO_MEM_EXECUTABLE_IO))) {
         const char *reason = "outside RAM or ROM";
 
         if(tlib_is_memory_disabled(page_addr, TARGET_PAGE_SIZE)) {
