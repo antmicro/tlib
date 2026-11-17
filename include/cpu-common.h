@@ -72,15 +72,14 @@ void cpu_physical_memory_write_rom(target_phys_addr_t addr, const uint8_t *buf, 
 
 #define IO_MEM_SHIFT 3
 
-#define IO_MEM_RAM        (0 << IO_MEM_SHIFT) /* hardcoded offset */
-#define IO_MEM_ROM        (1 << IO_MEM_SHIFT) /* hardcoded offset */
-#define IO_MEM_UNASSIGNED (2 << IO_MEM_SHIFT)
-#define IO_MEM_NOTDIRTY   (3 << IO_MEM_SHIFT)
-//  TLB_MMIO (4 << IO_MEM_SHIFT)
-#define IO_MEM_EXECUTABLE_IO (8 << IO_MEM_SHIFT)
-/* Acts like a ROM when read and like a device when written.  */
-#define IO_MEM_ROMD    (1)
-#define IO_MEM_SUBPAGE (2)
+#define IO_MEM_ROMD       (0b01)
+#define IO_MEM_SUBPAGE    (0b10)
+#define IO_MEM_RAM        (0b00 << IO_MEM_SHIFT) /* hardcoded offset */
+#define IO_MEM_ROM        (0b01 << IO_MEM_SHIFT) /* hardcoded offset */
+#define IO_MEM_UNASSIGNED (0b10 << IO_MEM_SHIFT)
+#define IO_MEM_NOTDIRTY   (0b11 << IO_MEM_SHIFT)
+//  TLB_MMIO (0b100 << IO_MEM_SHIFT)
+#define IO_MEM_EXECUTABLE_IO (0b1000 << IO_MEM_SHIFT)
 
 static_assert((1ull << TARGET_PAGE_BITS) > (IO_MEM_RAM | IO_MEM_ROM | IO_MEM_UNASSIGNED | IO_MEM_NOTDIRTY | IO_MEM_EXECUTABLE_IO),
               "Target page bits below expected minimal value; "
