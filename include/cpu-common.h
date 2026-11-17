@@ -9,6 +9,7 @@
 //  #endif
 
 #include <stdbool.h>
+#include <assert.h>
 
 #include "targphys.h"
 #include "bswap.h"
@@ -80,6 +81,10 @@ void cpu_physical_memory_write_rom(target_phys_addr_t addr, const uint8_t *buf, 
 /* Acts like a ROM when read and like a device when written.  */
 #define IO_MEM_ROMD    (1)
 #define IO_MEM_SUBPAGE (2)
+
+static_assert((1ull << TARGET_PAGE_BITS) > (IO_MEM_RAM | IO_MEM_ROM | IO_MEM_UNASSIGNED | IO_MEM_NOTDIRTY | IO_MEM_EXECUTABLE_IO),
+              "Target page bits below expected minimal value; "
+              "verify if there are no overlap with `IO_MEM_*` flags");
 
 typedef struct __attribute__((__packed__)) {
     bool dirty : 1;
