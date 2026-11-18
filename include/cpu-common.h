@@ -67,7 +67,6 @@ void cpu_physical_memory_write_rom(target_phys_addr_t addr, const uint8_t *buf, 
 #define IO_MEM_SHIFT 3
 
 #define IO_MEM_ROMD       (0b01)
-#define IO_MEM_SUBPAGE    (0b10)
 #define IO_MEM_RAM        (0b00 << IO_MEM_SHIFT) /* hardcoded offset */
 #define IO_MEM_ROM        (0b01 << IO_MEM_SHIFT) /* hardcoded offset */
 #define IO_MEM_UNASSIGNED (0b10 << IO_MEM_SHIFT)
