@@ -255,6 +255,8 @@ void helper_raise_illegal_instruction(CPUState *env);
 
 int cpu_handle_mmu_fault(CPUState *cpu, target_ulong address, int rw, int mmu_idx, int access_width, int no_page_fault,
                          target_phys_addr_t *paddr);
+int riscv_get_physical_address(CPUState *env, target_phys_addr_t *physical, int *prot, target_ulong address, int access_type,
+                               int mmu_idx, int no_page_fault, bool update_pte);
 
 static inline int cpu_mmu_index(CPUState *env)
 {
