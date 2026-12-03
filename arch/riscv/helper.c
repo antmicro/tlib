@@ -229,8 +229,8 @@ static bool is_within_legal_address_space(target_ulong address, int access_type,
  * Adapted from Spike's mmu_t::translate and mmu_t::walk
  *
  */
-static int get_physical_address(CPUState *env, target_phys_addr_t *physical, int *prot, target_ulong address, int access_type,
-                                int mmu_idx, int no_page_fault)
+int riscv_get_physical_address(CPUState *env, target_phys_addr_t *physical, int *prot, target_ulong address, int access_type,
+                               int mmu_idx, int no_page_fault, bool update_pte)
 {
     /* NOTE: the env->pc value visible here will not be
      * correct, but the value visible to the exception handler
@@ -362,21 +362,23 @@ static int get_physical_address(CPUState *env, target_phys_addr_t *physical, int
                                                     : !((pte & PTE_R) && (pte & PTE_W))) {
             break;
         } else {
-            target_ulong updated_pte = pte | PTE_A | ((access_type == ACCESS_DATA_STORE) * PTE_D);
-            if(pte != updated_pte) {
-                /* set accessed and possibly dirty bits.
-                   we only put it in the TLB if it has the right stuff */
+            if(update_pte) {
+                target_ulong updated_pte = pte | PTE_A | ((access_type == ACCESS_DATA_STORE) * PTE_D);
+                if(pte != updated_pte) {
+                    /* set accessed and possibly dirty bits.
+                       we only put it in the TLB if it has the right stuff */
 #if defined(TARGET_RISCV64)
-                stq_phys(pte_addr, updated_pte);
+                    stq_phys(pte_addr, updated_pte);
 #else
-                stl_phys(pte_addr, updated_pte);
+                    stl_phys(pte_addr, updated_pte);
 #endif
+                }
             }
 
             /* for superpage mappings, make a fake leaf PTE for the TLB's
                benefit. */
             target_ulong vpn = addr >> PGSHIFT;
-            *physical = (ppn | (vpn & ((1L << ptshift) - 1))) << PGSHIFT;
+            *physical = ((target_phys_addr_t)(ppn | (vpn & ((1L << ptshift) - 1)))) << PGSHIFT;
 
             /* we only give write permission for write accesses
              * (when we've just marked the PTE as dirty)
@@ -396,6 +398,12 @@ static int get_physical_address(CPUState *env, target_phys_addr_t *physical, int
         }
     }
     return TRANSLATE_FAIL;
+}
+
+static int get_physical_address(CPUState *env, target_phys_addr_t *physical, int *prot, target_ulong address, int access_type,
+                                int mmu_idx, int no_page_fault)
+{
+    return riscv_get_physical_address(env, physical, prot, address, access_type, mmu_idx, no_page_fault, true);
 }
 
 static void raise_mmu_exception(CPUState *env, target_ulong address, int access_type)

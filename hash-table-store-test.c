@@ -7,6 +7,8 @@
 #include "atomic-intrinsics.h"
 
 #include "debug.h"
+#include "exec-all.h"
+#include "global_helper.h"
 
 static uint64_t hst_guest_address_mask = 0;
 
@@ -52,6 +54,68 @@ void calculate_hst_mask(const CPUState *env)
 
     tlib_printf(LOG_LEVEL_DEBUG, "%s: store table is at 0x%016llx", __func__, env->store_table);
 }
+
+#ifdef SUPPORTS_HST_ATOMICS
+target_ulong HELPER(hst_virt_to_phys)(CPUState *env, target_ulong guest_address, uint32_t mmu_idx)
+{
+    /* Fast path: reuse a warm non-MMIO, non-one-shot SoftTLB RAM/ROM entry without page-table walks or side effects. */
+    if(likely(mmu_idx < NB_MMU_MODES)) {
+        target_ulong vpage = guest_address & TARGET_PAGE_MASK;
+        int index = (guest_address >> TARGET_PAGE_BITS) & (CPU_TLB_SIZE - 1);
+        CPUTLBEntry *te = &env->tlb_table[mmu_idx][index];
+        const target_ulong match_mask = (target_ulong)TARGET_PAGE_MASK | TLB_INVALID_MASK | TLB_MMIO | TLB_ONE_SHOT;
+        if(likely((te->addr_write & match_mask) == vpage || (te->addr_read & match_mask) == vpage)) {
+            target_phys_addr_t iotlb = vpage + env->iotlb[mmu_idx][index];
+            target_phys_addr_t io_flags = iotlb & ~TARGET_PAGE_MASK;
+            if(likely(io_flags == IO_MEM_NOTDIRTY || io_flags == IO_MEM_ROM)) {
+                return (target_ulong)((iotlb & TARGET_PAGE_MASK) | (guest_address & ~TARGET_PAGE_MASK));
+            }
+        }
+    }
+
+    /* Cold TLB miss, ROMD/MMIO, or one-shot page: perform a side-effect-free translation (never fill TLB, update PTEs, or raise faults). */
+#if defined(TARGET_ARM64)
+    target_ulong paddr = 0;
+    target_ulong page_size = 0;
+    int prot = 0;
+    int idx = (mmu_idx < NB_MMU_MODES) ? (int)mmu_idx : cpu_mmu_index(env);
+    if(get_phys_addr(env, guest_address, ACCESS_DATA_STORE, idx, 0, true, &paddr, &prot, &page_size, 1) == TRANSLATE_SUCCESS ||
+       get_phys_addr(env, guest_address, ACCESS_DATA_LOAD, idx, 0, true, &paddr, &prot, &page_size, 1) == TRANSLATE_SUCCESS) {
+        return (target_ulong)((paddr & TARGET_PAGE_MASK) | (guest_address & ~TARGET_PAGE_MASK));
+    }
+#elif defined(TARGET_RISCV)
+    target_phys_addr_t paddr = 0;
+    int prot = 0;
+    int idx = (mmu_idx < NB_MMU_MODES) ? (int)mmu_idx : cpu_mmu_index(env);
+    if(riscv_get_physical_address(env, &paddr, &prot, guest_address, ACCESS_DATA_STORE, idx, 1, false) == TRANSLATE_SUCCESS ||
+       riscv_get_physical_address(env, &paddr, &prot, guest_address, ACCESS_DATA_LOAD, idx, 1, false) == TRANSLATE_SUCCESS) {
+        return (target_ulong)((paddr & TARGET_PAGE_MASK) | (guest_address & ~TARGET_PAGE_MASK));
+    }
+#else
+    target_phys_addr_t phys_page = cpu_get_phys_page_debug(env, guest_address);
+    if(phys_page != (target_phys_addr_t)-1) {
+        return (target_ulong)((phys_page & TARGET_PAGE_MASK) | (guest_address & ~TARGET_PAGE_MASK));
+    }
+#endif
+    return guest_address;
+}
+
+void gen_store_table_translate(CPUState *env, TCGv_guestptr phys_address, TCGv_guestptr guest_address, int32_t mmu_idx)
+{
+    if(!are_multiple_cpus_registered()) {
+        tcg_gen_mov_tl(phys_address, guest_address);
+        return;
+    }
+    TCGv_i32 idx = tcg_const_i32(mmu_idx);
+    gen_helper_hst_virt_to_phys(phys_address, cpu_env, guest_address, idx);
+    tcg_temp_free_i32(idx);
+}
+#else
+void gen_store_table_translate(CPUState *env, TCGv_guestptr phys_address, TCGv_guestptr guest_address, int32_t mmu_idx)
+{
+    tcg_gen_mov_tl(phys_address, guest_address);
+}
+#endif
 
 /* Get the address to the table entry (`entry_address`) for the given `guest_address` */
 static void gen_get_table_entry(CPUState *env, TCGv_hostptr entry_address, TCGv_guestptr guest_address)
@@ -233,8 +297,11 @@ static void gen_store_table_lock_address(CPUState *env, TCGv_guestptr guest_addr
 
     //  Lock is now owned by the current core.
 
-    //  Update cpu's currently locked address.
-    tcg_gen_st_tl(guest_address, cpu_env, locked_address_offset);
+    //  Update cpu's currently locked physical address (set bit 0 so PA 0 is non-zero; HST masks low alignment bits).
+    TCGv_guestptr locked_val = tcg_temp_new();
+    tcg_gen_ori_tl(locked_val, guest_address, 1);
+    tcg_gen_st_tl(locked_val, cpu_env, locked_address_offset);
+    tcg_temp_free(locked_val);
 
     tcg_temp_free_hostptr(entry_address);
     tcg_temp_free_hostptr(lock_address);
