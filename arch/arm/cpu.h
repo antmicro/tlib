@@ -31,6 +31,7 @@
 #include "arch_callbacks.h"
 
 #define SUPPORTS_GUEST_PROFILING
+#define SUPPORTS_HST_ATOMICS
 
 #if TARGET_LONG_BITS == 32
 #define TARGET_ARM32
