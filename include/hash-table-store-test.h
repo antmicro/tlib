@@ -57,6 +57,11 @@ void calculate_hst_mask(const CPUState *env);
 
 uint32_t get_core_id(CPUState *env);
 
+/* Translates `guest_address` to a physical address once using `mmu_idx`
+ * so lock/set/check/unlock all operate on the same physical HST slot.
+ */
+void gen_store_table_translate(CPUState *env, TCGv_guestptr phys_address, TCGv_guestptr guest_address, int32_t mmu_idx);
+
 /* Generates code to update the hash table entry corresponding to the given
  * `guest_address` with the current core's ID.
  */
