@@ -2873,40 +2873,60 @@ static inline void tcg_gen_goto_tb(int idx)
 
 /* handle guest stores */
 
+static inline uint32_t tcg_qemu_st_opc_size(TCGOpcode opc)
+{
+    switch(opc) {
+        case INDEX_op_qemu_st8:
+            return 1;
+        case INDEX_op_qemu_st16:
+            return 2;
+        case INDEX_op_qemu_st32:
+            return 4;
+        case INDEX_op_qemu_st64:
+            return 8;
+        default:
+            return 1;
+    }
+}
+
 static inline void tcg_gen_qemu_st_op_i64_i32(TCGOpcode opc, TCGv_i64 val, TCGv_i32 addr, TCGArg mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    uint32_t access_size = tcg_qemu_st_opc_size(opc);
+    gen_store_table_lock_range(cpu, addr, access_size);
     tcg_request_block_interrupt_check();
     tcg_gen_qemu_ldst_op_i64_i32(opc, val, addr, mem_index);
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, access_size);
+    gen_store_table_unlock_range(cpu, addr, access_size);
 }
 
 static inline void tcg_gen_st_op_i32(TCGOpcode opc, TCGv_i32 arg, TCGv_i32 addr, TCGArg mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    uint32_t access_size = tcg_qemu_st_opc_size(opc);
+    gen_store_table_lock_range(cpu, addr, access_size);
     tcg_request_block_interrupt_check();
     tcg_gen_op3i_i32(opc, arg, addr, mem_index);
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, access_size);
+    gen_store_table_unlock_range(cpu, addr, access_size);
 }
 
 static inline void tcg_gen_qemu_st_op_i64_i64(TCGOpcode opc, TCGv_i64 val, TCGv_i64 addr, TCGArg mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    uint32_t access_size = tcg_qemu_st_opc_size(opc);
+    gen_store_table_lock_range(cpu, addr, access_size);
     tcg_request_block_interrupt_check();
     tcg_gen_qemu_ldst_op_i64_i64(opc, val, addr, mem_index);
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, access_size);
+    gen_store_table_unlock_range(cpu, addr, access_size);
 }
 
 static inline void tcg_gen_st_op_i64(TCGOpcode opc, TCGv_i64 arg, TCGv_i64 addr, TCGArg mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    uint32_t access_size = tcg_qemu_st_opc_size(opc);
+    gen_store_table_lock_range(cpu, addr, access_size);
     tcg_request_block_interrupt_check();
     tcg_gen_op3i_i64(opc, arg, addr, mem_index);
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, access_size);
+    gen_store_table_unlock_range(cpu, addr, access_size);
 }
 
 #if TCG_TARGET_REG_BITS == 32
@@ -2994,41 +3014,41 @@ static inline void tcg_gen_qemu_st8(TCGv arg, TCGv addr, int mem_index)
 
 static inline void tcg_gen_qemu_st16(TCGv arg, TCGv addr, int mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    gen_store_table_lock_range(cpu, addr, 2);
     tcg_request_block_interrupt_check();
 #if TARGET_LONG_BITS == 32
     tcg_gen_op3i_i32(INDEX_op_qemu_st16, arg, addr, mem_index);
 #else
     tcg_gen_op4i_i32(INDEX_op_qemu_st16, TCGV_LOW(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
 #endif
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, 2);
+    gen_store_table_unlock_range(cpu, addr, 2);
 }
 
 static inline void tcg_gen_qemu_st32(TCGv arg, TCGv addr, int mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    gen_store_table_lock_range(cpu, addr, 4);
     tcg_request_block_interrupt_check();
 #if TARGET_LONG_BITS == 32
     tcg_gen_op3i_i32(INDEX_op_qemu_st32, arg, addr, mem_index);
 #else
     tcg_gen_op4i_i32(INDEX_op_qemu_st32, TCGV_LOW(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
 #endif
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, 4);
+    gen_store_table_unlock_range(cpu, addr, 4);
 }
 
 static inline void tcg_gen_qemu_st64(TCGv_i64 arg, TCGv addr, int mem_index)
 {
-    gen_store_table_lock(cpu, addr);
+    gen_store_table_lock_range(cpu, addr, 8);
     tcg_request_block_interrupt_check();
 #if TARGET_LONG_BITS == 32
     tcg_gen_op4i_i32(INDEX_op_qemu_st64, TCGV_LOW(arg), TCGV_HIGH(arg), addr, mem_index);
 #else
     tcg_gen_op5i_i32(INDEX_op_qemu_st64, TCGV_LOW(arg), TCGV_HIGH(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
 #endif
-    gen_store_table_set(cpu, addr);
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_set_range(cpu, addr, 8);
+    gen_store_table_unlock_range(cpu, addr, 8);
 }
 
 #define tcg_gen_ld_ptr(R, A, O) tcg_gen_ld_i32(TCGV_PTR_TO_NAT(R), (A), (O))
