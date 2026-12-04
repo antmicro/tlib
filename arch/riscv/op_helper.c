@@ -705,10 +705,9 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
             //  TSELECT is hardwired in this implementation
             break;
         case CSR_TDATA1:
-            tlib_abort("CSR_TDATA1 write not implemented");
+            //  tdata1.type is 0 ("no trigger at this tselect"), so the WARL fields read as 0 and writes are ignored
             break;
         case CSR_TDATA2:
-            tlib_abort("CSR_TDATA2 write not implemented");
             break;
         case CSR_DCSR:
             tlib_abort("CSR_DCSR write not implemented");
@@ -1102,6 +1101,7 @@ static inline target_ulong csr_read_helper(CPUState *env, target_ulong csrno)
         case CSR_TSELECT:
             return 0u;
         case CSR_TDATA1:
+            //  tdata1.type is 0 ("no trigger at this tselect"), so the WARL fields read as 0 and writes are ignored
             return 0u;
         case CSR_TDATA2:
             return 0u;
