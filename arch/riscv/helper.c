@@ -79,33 +79,16 @@ void cpu_reset(CPUState *env)
     env->elen = elen ? elen : 64;
 }
 
-int get_interrupts_in_order(target_ulong pending_interrupts, target_ulong priv)
+static int highest_priority_interrupt(target_ulong pending)
 {
-    /* Interrupt shoud be taken in order:
-     * External = priv | 0x1000
-     * Software = priv | 0x0000
-     * Timer    = priv | 0x0100
-     * We should take interrupts for priority >= env->priv
-     * If no interrupt should be taken returns -1 */
-    int bit = EXCP_NONE;
-    if(pending_interrupts & 0b1111) {
-        for(int i = PRV_M; i >= priv; i--) {
-            if((1 << (bit = i | 8)) & pending_interrupts) { /* external int */
-                break;
-            }
-            if((1 << (bit = i | 0)) & pending_interrupts) { /* software int */
-                break;
-            }
-            if((1 << (bit = i | 4)) & pending_interrupts) { /* timer int */
-                break;
-            }
+    static const int priority[] = { IRQ_M_EXT, IRQ_M_SOFT, IRQ_M_TIMER, IRQ_S_EXT, IRQ_S_SOFT, IRQ_S_TIMER };
+    for(size_t i = 0; i < ARRAY_SIZE(priority); i++) {
+        if(pending & ((target_ulong)1 << priority[i])) {
+            return priority[i];
         }
-        return bit;
-    } else {
-        /* synchronous exceptions */
-        bit = ctz64(pending_interrupts);
-        return (bit >= TARGET_LONG_BITS - 1) ? EXCP_NONE : bit;
     }
+    /* Platform-specific interrupts have no architectural priority order. */
+    return ctz64(pending);
 }
 
 static int riscv_clic_interrupt_pending(CPUState *env)
@@ -157,40 +140,26 @@ static int riscv_clic_interrupt_pending(CPUState *env)
  */
 int riscv_cpu_hw_interrupts_pending(CPUState *env)
 {
-    target_ulong pending_interrupts = env->mip & env->mie;
-    target_ulong priv = env->priv;
-    target_ulong enabled_interrupts = (target_ulong)-1UL;
-
     if(cpu_in_clic_mode(env)) {
         return riscv_clic_interrupt_pending(env);
     }
 
-    switch(priv) {
-        /* Disable interrupts for lower privileges, if interrupt is not delegated it is for higher level */
-        case PRV_M:
-            pending_interrupts &= ~((IRQ_SS | IRQ_ST | IRQ_SE | env->custom_interrupts) & env->mideleg); /* fall through */
-        case PRV_S:
-            /* For future use, extension N not implemented yet */
-            pending_interrupts &=
-                ~((IRQ_US | IRQ_UT | IRQ_UE | env->custom_interrupts) & env->mideleg & env->sideleg); /* fall through */
-        case PRV_U:
-            break;
-    }
-
-    if(priv == PRV_M && !get_field(env->mstatus, MSTATUS_MIE)) {
-        enabled_interrupts = 0;
-    } else if(priv == PRV_S && !get_field(env->mstatus, MSTATUS_SIE)) {
-        enabled_interrupts &= ~(env->mideleg);
-    }
-
-    enabled_interrupts &= pending_interrupts;
-
-    if(!enabled_interrupts) {
+    if(env->priv == PRV_M && !(env->mstatus & MSTATUS_MIE)) {
         return EXCP_NONE;
     }
 
-    return (env->privilege_architecture >= RISCV_PRIV1_11) ? get_interrupts_in_order(enabled_interrupts, priv)
-                                                           : ctz64(enabled_interrupts);
+    /* Interrupts targeting M-mode take priority over any interrupt targeting S-mode. */
+    target_ulong pending = env->mip & env->mie;
+    target_ulong delegated = env->mideleg;
+    target_ulong enabled = pending & ~delegated;
+    if(!enabled && (env->priv < PRV_S || (env->priv == PRV_S && (env->mstatus & MSTATUS_SIE)))) {
+        enabled = pending & delegated;
+    }
+    if(!enabled) {
+        return EXCP_NONE;
+    }
+
+    return env->privilege_architecture >= RISCV_PRIV1_11 ? highest_priority_interrupt(enabled) : ctz64(enabled);
 }
 
 /*
