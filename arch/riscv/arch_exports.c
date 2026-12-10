@@ -44,12 +44,14 @@ EXC_INT_0(uint32_t, tlib_get_current_priv)
 
 void tlib_set_mip_bit(uint32_t position, uint32_t value)
 {
+    tlib_assert(position < TARGET_LONG_BITS);
+    target_ulong bit = (target_ulong)1 << position;
     pthread_mutex_lock(&cpu->mip_lock);
     //  here we might have a race
     if(value) {
-        cpu->mip |= ((target_ulong)1 << position);
+        cpu->mip |= bit;
     } else {
-        cpu->mip &= ~((target_ulong)1 << position);
+        cpu->mip &= ~bit;
     }
     pthread_mutex_unlock(&cpu->mip_lock);
 }
@@ -57,8 +59,9 @@ void tlib_set_mip_bit(uint32_t position, uint32_t value)
 void handle_interrupt(CPUState *env, int mask);
 void tlib_raise_interrupt(uint32_t exception)
 {
+    tlib_assert(exception < TARGET_LONG_BITS);
     tlib_set_mip_bit(exception, 1);
-    if(cpu->custom_interrupts & (1UL << exception)) {
+    if(cpu->custom_interrupts & ((target_ulong)1 << exception)) {
         cpu_interrupt(cpu, RISCV_CPU_INTERRUPT_CUSTOM);
     } else {
         cpu_interrupt(cpu, CPU_INTERRUPT_HARD);

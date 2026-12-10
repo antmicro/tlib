@@ -572,7 +572,8 @@ void do_interrupt(CPUState *env)
     }
 
     /* if in CLIC mode then only medeleg is active (interrupt privilege mode is set in the CLIC instead of mideleg) */
-    bool is_delegated = (is_interrupt ? env->mideleg : env->medeleg) & (1 << bit);
+    target_ulong delegation = is_interrupt ? env->mideleg : env->medeleg;
+    bool is_delegated = bit < TARGET_LONG_BITS && (delegation & ((target_ulong)1 << bit));
     if(int_priv == PRV_M || !(is_delegated || is_clic_interrupt)) {
         /* handle the trap in M-mode */
         env->mepc = env->pc;
