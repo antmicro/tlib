@@ -1968,7 +1968,7 @@ static const TCGTargetOpDef x86_op_defs[] = {
 
     { INDEX_op_brcond_i64, { "r", "re" } },
     { INDEX_op_setcond_i64, { "r", "r", "re" } },
-    { INDEX_op_movcond_i64, { "r", "r", "ri", "r", "0" } },
+    { INDEX_op_movcond_i64, { "r", "r", "re", "r", "0" } },
 
     { INDEX_op_bswap16_i64, { "r", "0" } },
     { INDEX_op_bswap32_i64, { "r", "0" } },
