@@ -1079,7 +1079,13 @@ EXC_VOID_1(tlib_reset_mmu_windows_covering_address, uint64_t, address)
 
 void tlib_reset_all_mmu_windows(void)
 {
+    //  Zeroize all windows, so the space is reclaimed after the reset
+    for(int i = 0; i < env->external_mmu_window_count; ++i) {
+        memset(&cpu->external_mmu_windows[i], 0, sizeof(ExtMmuRange));
+    }
     cpu->external_mmu_window_count = 0;
+    cpu->external_mmu_window_next_id = 0;
+    cpu->external_mmu_windows_unsorted = false;
 }
 
 EXC_VOID_0(tlib_reset_all_mmu_windows)
