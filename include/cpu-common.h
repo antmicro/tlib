@@ -28,11 +28,12 @@ typedef void CPUWriteMemoryFunc(void *opaque, target_phys_addr_t addr, uint32_t 
 typedef uint32_t CPUReadMemoryFunc(void *opaque, target_phys_addr_t addr);
 
 void cpu_register_physical_memory_offset(target_phys_addr_t start_addr, ram_addr_t size, ram_addr_t phys_offset,
-                                         ram_addr_t region_offset);
+                                         ram_addr_t region_offset, uint32_t access_type);
 
-static inline void cpu_register_physical_memory(target_phys_addr_t start_addr, ram_addr_t size, ram_addr_t phys_offset)
+static inline void cpu_register_physical_memory(target_phys_addr_t start_addr, ram_addr_t size, ram_addr_t phys_offset,
+                                                uint32_t access_type)
 {
-    cpu_register_physical_memory_offset(start_addr, size, phys_offset, 0);
+    cpu_register_physical_memory_offset(start_addr, size, phys_offset, 0, access_type);
 }
 
 ram_addr_t cpu_get_physical_page_desc(target_phys_addr_t addr);
@@ -84,6 +85,8 @@ typedef struct __attribute__((__packed__)) {
     /* Set while memory is mapped over an executable IO page, so that the
        `executable_io_mem` flag can be restored once the page is unmapped. */
     bool was_executable_io_mem : 1;
+    bool read_mmio : 1;
+    bool write_mmio : 1;
 } PhysPageDescFlags;
 
 typedef struct PhysPageDesc {

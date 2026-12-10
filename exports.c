@@ -427,14 +427,14 @@ uint32_t tlib_get_page_size()
 
 EXC_INT_0(uint32_t, tlib_get_page_size)
 
-void tlib_map_range(uint64_t start_addr, uint64_t length)
+void tlib_map_range(uint64_t start_addr, uint64_t length, uint32_t access_type)
 {
     ram_addr_t phys_offset = start_addr;
     ram_addr_t size = length;
-    cpu_register_physical_memory(start_addr, size, phys_offset | IO_MEM_RAM);
+    cpu_register_physical_memory(start_addr, size, phys_offset | IO_MEM_RAM, access_type);
 }
 
-EXC_VOID_2(tlib_map_range, uint64_t, start_addr, uint64_t, length)
+EXC_VOID_3(tlib_map_range, uint64_t, start_addr, uint64_t, length, uint32_t, access_type)
 
 void tlib_unmap_range(uint64_t start, uint64_t end)
 {

@@ -1779,17 +1779,25 @@ void tlb_set_page(CPUState *env, target_ulong vaddr, target_phys_addr_t paddr, i
 
     code_address = address;
 
-    if(is_io_accessed(env, vaddr)) {
+    bool any_io_access = p != NULL && (p->flags.read_mmio || p->flags.write_mmio);
+    bool whole_page_via_io = is_io_accessed(env, vaddr);
+    if(any_io_access || whole_page_via_io) {
         iotlb = paddr;
-        address |= TLB_MMIO;
+        if(whole_page_via_io) {
+            address |= TLB_MMIO;
+        }
     }
 
     index = (vaddr >> TARGET_PAGE_BITS) & (CPU_TLB_SIZE - 1);
     env->iotlb[mmu_idx][index] = iotlb - vaddr;
     te = &env->tlb_table[mmu_idx][index];
     te->addend = addend - vaddr;
+
     if(prot & PAGE_READ) {
         te->addr_read = address;
+        if(p != NULL && p->flags.read_mmio) {
+            te->addr_read |= TLB_MMIO;
+        }
     } else {
         te->addr_read = -1;
     }
@@ -1799,14 +1807,15 @@ void tlb_set_page(CPUState *env, target_ulong vaddr, target_phys_addr_t paddr, i
     } else {
         te->addr_code = -1;
     }
+
     if(prot & PAGE_WRITE) {
-        if((pd & ~TARGET_PAGE_MASK) == IO_MEM_ROM) {
-            /* Write access calls the I/O callback.  */
-            te->addr_write = address | TLB_MMIO;
-        } else if((pd & ~TARGET_PAGE_MASK) == IO_MEM_RAM && !p->flags.dirty) {
+        if((pd & ~TARGET_PAGE_MASK) == IO_MEM_RAM && !p->flags.dirty) {
             te->addr_write = address | TLB_NOTDIRTY;
         } else {
             te->addr_write = address;
+        }
+        if(p != NULL && p->flags.write_mmio) {
+            te->addr_write |= TLB_MMIO;
         }
     } else {
         te->addr_write = -1;
@@ -1822,7 +1831,7 @@ void tlb_set_page(CPUState *env, target_ulong vaddr, target_phys_addr_t paddr, i
    before calculating this offset.  This should not be a problem unless
    the low bits of start_addr and region_offset differ.  */
 void cpu_register_physical_memory_offset(target_phys_addr_t start_addr, ram_addr_t size, ram_addr_t phys_offset,
-                                         ram_addr_t region_offset)
+                                         ram_addr_t region_offset, uint32_t access_type)
 {
     target_phys_addr_t addr, end_addr;
     PhysPageDesc *p;
@@ -1845,12 +1854,20 @@ void cpu_register_physical_memory_offset(target_phys_addr_t start_addr, ram_addr
             if((phys_offset & ~TARGET_PAGE_MASK) <= IO_MEM_ROM) {
                 phys_offset += TARGET_PAGE_SIZE;
             }
+            if(access_type != 0) {
+                p->flags.read_mmio = !(PAGE_READ & access_type);
+                p->flags.write_mmio = !(PAGE_WRITE & access_type);
+            }
         } else {
             PhysPageDescFlags flags = p ? p->flags : (PhysPageDescFlags) { 0 };
             flags.dirty = true;
             if(flags.executable_io_mem && phys_offset != IO_MEM_UNASSIGNED) {
                 flags.executable_io_mem = false;
                 flags.was_executable_io_mem = true;
+            }
+            if(access_type != 0) {
+                flags.read_mmio = !(PAGE_READ & access_type);
+                flags.write_mmio = !(PAGE_WRITE & access_type);
             }
             p = phys_page_alloc(addr >> TARGET_PAGE_BITS, flags);
             p->phys_offset = phys_offset;
