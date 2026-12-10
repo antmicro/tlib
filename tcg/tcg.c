@@ -80,6 +80,10 @@ TCGArg *gen_opparam_ptr;
 static inline void tcg_print_opcode_backtrace(TCGContext *s)
 {
 #ifdef TCG_OPCODE_BACKTRACE
+    if(s == NULL) {
+        tlib_printf(LOG_LEVEL_WARNING, "%s: Backtrace not available", __func__);
+        return;
+    }
     TCGOpcodeEntry *entry = s->current_code;
     if(entry == NULL) {
         tlib_printf(LOG_LEVEL_WARNING, "%s: Current opcode not set", __func__);
