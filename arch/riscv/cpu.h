@@ -273,14 +273,6 @@ static inline void cpu_get_tb_cpu_state(CPUState *env, target_ulong *pc, target_
     *flags = cpu_mmu_index(env);
 }
 
-static inline bool cpu_has_work(CPUState *env)
-{
-    //  clear WFI if waking up condition is met
-    //  this CLIC interrupt check is a bit overly eager, but it's faster than checking all the conditions
-    env->wfi &= !((cpu->mip & cpu->mie) || cpu->clic_interrupt_pending != EXCP_NONE);
-    return !env->wfi;
-}
-
 static inline int riscv_mstatus_fs(CPUState *env)
 {
     return env->mstatus & MSTATUS_FS;
@@ -374,6 +366,29 @@ enum riscv_floating_point_precision {
 static inline int riscv_has_ext(CPUState *env, target_ulong ext)
 {
     return (env->misa & ext) != 0;
+}
+
+static inline target_ulong riscv_interrupt_mask(CPUState *env)
+{
+    return riscv_has_ext(env, RISCV_FEATURE_RVS) ? (target_ulong)-1 : ~(target_ulong)IRQ_S_MASK;
+}
+
+static inline target_ulong riscv_pending_interrupts(CPUState *env)
+{
+    return env->mip & env->mie & riscv_interrupt_mask(env);
+}
+
+static inline target_ulong riscv_delegated_interrupts(CPUState *env)
+{
+    return riscv_has_ext(env, RISCV_FEATURE_RVS) ? env->mideleg : 0;
+}
+
+static inline bool cpu_has_work(CPUState *env)
+{
+    //  clear WFI if waking up condition is met
+    //  this CLIC interrupt check is a bit overly eager, but it's faster than checking all the conditions
+    env->wfi &= !(riscv_pending_interrupts(env) || env->clic_interrupt_pending != EXCP_NONE);
+    return !env->wfi;
 }
 
 static inline int riscv_has_additional_ext(CPUState *env, enum riscv_additional_feature extension)

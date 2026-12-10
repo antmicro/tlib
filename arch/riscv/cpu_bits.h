@@ -460,6 +460,10 @@
 #define IRQ_HE (1 << IRQ_H_EXT)
 #define IRQ_ME (1 << IRQ_M_EXT)
 
+#define IRQ_M_MASK     (IRQ_MS | IRQ_MT | IRQ_ME)
+#define IRQ_S_MASK     (IRQ_SS | IRQ_ST | IRQ_SE)
+#define IRQ_LOCAL_MASK (~(target_ulong)0 << 12)
+
 #define IRQ_VEER_PIC_MEI IRQ_M_EXT
 
 #define PRV_U 0

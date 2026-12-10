@@ -149,8 +149,8 @@ int riscv_cpu_hw_interrupts_pending(CPUState *env)
     }
 
     /* Interrupts targeting M-mode take priority over any interrupt targeting S-mode. */
-    target_ulong pending = env->mip & env->mie;
-    target_ulong delegated = env->mideleg;
+    target_ulong pending = riscv_pending_interrupts(env);
+    target_ulong delegated = riscv_delegated_interrupts(env);
     target_ulong enabled = pending & ~delegated;
     if(!enabled && (env->priv < PRV_S || (env->priv == PRV_S && (env->mstatus & MSTATUS_SIE)))) {
         enabled = pending & delegated;
@@ -541,7 +541,7 @@ void do_interrupt(CPUState *env)
     }
 
     /* if in CLIC mode then only medeleg is active (interrupt privilege mode is set in the CLIC instead of mideleg) */
-    target_ulong delegation = is_interrupt ? env->mideleg : env->medeleg;
+    target_ulong delegation = is_interrupt ? riscv_delegated_interrupts(env) : env->medeleg;
     bool is_delegated = bit < TARGET_LONG_BITS && (delegation & ((target_ulong)1 << bit));
     if(int_priv == PRV_M || !(is_delegated || is_clic_interrupt)) {
         /* handle the trap in M-mode */

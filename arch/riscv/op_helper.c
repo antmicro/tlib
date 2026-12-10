@@ -360,9 +360,6 @@ uint32_t has_custom_csr(CPUState *env, uint64_t id)
  */
 inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ulong csrno)
 {
-    uint64_t delegable_ints = IRQ_SS | IRQ_ST | IRQ_SE | ~((1 << 12) - 1);  //  all local interrupts are delegable as well
-    uint64_t all_ints = delegable_ints | IRQ_MS | IRQ_MT | IRQ_ME;
-
     csrno = priv_version_csr_filter(env, csrno);
 
     //  testing for non-standard CSRs here (i.e., before the switch)
@@ -483,9 +480,9 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
                 break;
             }
             target_ulong custom_interrupts_mask = env->custom_interrupts & env->mip_triggered_custom_interrupts;
-            target_ulong mask = IRQ_SS | IRQ_ST | IRQ_SE | custom_interrupts_mask;
+            target_ulong mask = IRQ_S_MASK | custom_interrupts_mask;
             pthread_mutex_lock(&env->mip_lock);
-            env->mip = (env->mip & ~mask) | (val_to_write & mask);
+            env->mip = (env->mip & ~mask) | (val_to_write & mask & riscv_interrupt_mask(env));
             pthread_mutex_unlock(&env->mip_lock);
             tlib_mip_changed(env->mip);
             if(env->mip != 0) {
@@ -498,7 +495,8 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
             if(cpu_in_clic_mode(env)) {
                 break;
             }
-            env->mie = (env->mie & ~all_ints) | (val_to_write & all_ints);
+            target_ulong mask = IRQ_M_MASK | IRQ_S_MASK | IRQ_LOCAL_MASK;
+            env->mie = val_to_write & mask & riscv_interrupt_mask(env);
             break;
         }
         case CSR_MIDELEG:
@@ -506,7 +504,8 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
             if(cpu_in_clic_mode(env)) {
                 break;
             }
-            env->mideleg = (env->mideleg & ~delegable_ints) | (val_to_write & delegable_ints);
+            target_ulong mask = IRQ_S_MASK | IRQ_LOCAL_MASK;
+            env->mideleg = riscv_has_ext(env, RISCV_FEATURE_RVS) ? val_to_write & mask : 0;
             break;
         case CSR_MEDELEG: {
             target_ulong mask = 0;
@@ -576,12 +575,11 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
             if(cpu_in_clic_mode(env)) {
                 break;
             }
-            target_ulong deleg = env->mideleg;
-            target_ulong s = env->mip;
             target_ulong custom_interrupts_mask = env->custom_interrupts & env->sip_triggered_custom_interrupts;
-            target_ulong mask = IRQ_US | IRQ_SS | IRQ_UT | IRQ_ST | IRQ_UE | IRQ_SE | custom_interrupts_mask;
+            target_ulong mask = riscv_delegated_interrupts(env) &
+                                (IRQ_US | IRQ_UT | IRQ_UE | IRQ_S_MASK | custom_interrupts_mask);
             pthread_mutex_lock(&env->mip_lock);
-            env->mip = (s & ~mask) | ((val_to_write & deleg) & mask);
+            env->mip = (env->mip & ~mask) | (val_to_write & mask);
             pthread_mutex_unlock(&env->mip_lock);
             tlib_mip_changed(env->mip);
             if(env->mip != 0) {
@@ -594,10 +592,8 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
             if(cpu_in_clic_mode(env)) {
                 break;
             }
-            target_ulong deleg = env->mideleg;
-            target_ulong s = env->mie;
-            target_ulong mask = IRQ_US | IRQ_SS | IRQ_UT | IRQ_ST | IRQ_UE | IRQ_SE | env->custom_interrupts;
-            env->mie = (s & ~mask) | ((val_to_write & deleg) & mask);
+            target_ulong mask = riscv_delegated_interrupts(env);
+            env->mie = (env->mie & ~mask) | (val_to_write & mask);
             break;
         }
         case CSR_SATP: /* CSR_SPTBR */ {
@@ -951,16 +947,14 @@ static inline target_ulong csr_read_helper(CPUState *env, target_ulong csrno)
             if(cpu_in_clic_mode(env)) {
                 return 0;
             }
-            target_ulong mask = IRQ_US | IRQ_SS | IRQ_UT | IRQ_ST | IRQ_UE | IRQ_SE | env->custom_interrupts;
-            return env->mip & env->mideleg & mask;
+            return env->mip & riscv_delegated_interrupts(env);
         }
         case CSR_SIE: {
-            /* SIP is hardwired to zero in CLIC mode */
+            /* SIE is hardwired to zero in CLIC mode */
             if(cpu_in_clic_mode(env)) {
                 return 0;
             }
-            target_ulong mask = IRQ_US | IRQ_SS | IRQ_UT | IRQ_ST | IRQ_UE | IRQ_SE | env->custom_interrupts;
-            return env->mie & env->mideleg & mask;
+            return env->mie & riscv_delegated_interrupts(env);
         }
         case CSR_SEPC:
             return env->sepc;
@@ -1005,10 +999,10 @@ static inline target_ulong csr_read_helper(CPUState *env, target_ulong csrno)
             break;
         case CSR_MIP:
             /* MIP is hardwired to zero in CLIC mode */
-            return cpu_in_clic_mode(env) ? 0 : env->mip;
+            return cpu_in_clic_mode(env) ? 0 : env->mip & riscv_interrupt_mask(env);
         case CSR_MIE:
             /* MIE is hardwired to zero in CLIC mode */
-            return cpu_in_clic_mode(env) ? 0 : env->mie;
+            return cpu_in_clic_mode(env) ? 0 : env->mie & riscv_interrupt_mask(env);
         case CSR_MEPC:
             return env->mepc;
         case CSR_MSCRATCH:
@@ -1039,7 +1033,7 @@ static inline target_ulong csr_read_helper(CPUState *env, target_ulong csrno)
             return env->medeleg;
         case CSR_MIDELEG:
             /* MIDELEG is hardwired to zero in CLIC mode */
-            return cpu_in_clic_mode(env) ? 0 : env->mideleg;
+            return cpu_in_clic_mode(env) ? 0 : riscv_delegated_interrupts(env);
         case CSR_PMPCFG0 ... CSR_PMPCFG_LAST:
             return pmpcfg_csr_read(env, csrno - CSR_PMPCFG0);
         case CSR_PMPADDR0 ... CSR_PMPADDR_LAST:

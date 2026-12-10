@@ -49,7 +49,7 @@ void tlib_set_mip_bit(uint32_t position, uint32_t value)
     pthread_mutex_lock(&cpu->mip_lock);
     //  here we might have a race
     if(value) {
-        cpu->mip |= bit;
+        cpu->mip |= bit & riscv_interrupt_mask(cpu);
     } else {
         cpu->mip &= ~bit;
     }
@@ -284,7 +284,7 @@ int32_t tlib_install_custom_interrupt(uint8_t id, bool mip_trigger, bool sip_tri
 #endif
     target_ulong bit = ((target_ulong)1) << id;
 
-    target_ulong all_ints = IRQ_MS | IRQ_MT | IRQ_ME | IRQ_SS | IRQ_ST | IRQ_SE;
+    target_ulong all_ints = IRQ_M_MASK | IRQ_S_MASK;
     if(all_ints & bit) {
         //  Don't install a custom interrupt with the same id as a standard one
         tlib_printf(LOG_LEVEL_ERROR, "Custom interrupt with id: %d has the same id as a standard one", id);
