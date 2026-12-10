@@ -728,8 +728,11 @@ void tlib_abort(char *msg);
     do {                                                            \
         char msg[1024];                                             \
         sprintf(msg, "%s:%d: tcg fatal error", __FILE__, __LINE__); \
+        tcg_print_opcode_backtrace(tcg->ctx);                       \
         tlib_abort(msg);                                            \
     } while(0)
+
+void tcg_print_opcode_backtrace(TCGContext *s);
 
 void tcg_add_target_add_op_defs(const TCGTargetOpDef *tdefs);
 

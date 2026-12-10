@@ -77,7 +77,7 @@ static TCGRegSet tcg_target_call_clobber_regs;
 TCGOpcodeEntry *gen_opc_ptr;
 TCGArg *gen_opparam_ptr;
 
-static inline void tcg_print_opcode_backtrace(TCGContext *s)
+void tcg_print_opcode_backtrace(TCGContext *s)
 {
 #ifdef TCG_OPCODE_BACKTRACE
     if(s == NULL) {
@@ -1712,7 +1712,6 @@ static int tcg_reg_alloc_call(TCGContext *s, const TCGOpDef *def, TCGOpcode opc,
                 /* XXX: sign extend ? */
                 tcg_out_movi(s, ts->type, reg, ts->val);
             } else {
-                tcg_print_opcode_backtrace(s);
                 tcg_abort();
             }
             tcg_regset_set_reg(allocated_regs, reg);
