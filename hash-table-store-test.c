@@ -302,6 +302,68 @@ static void gen_store_table_unlock_high(CPUState *env, TCGv_guestptr guest_addre
     gen_store_table_unlock_address(env, guest_address, offsetof(CPUState, locked_address_high));
 }
 
+static void gen_store_table_lock_pair(CPUState *env, TCGv_guestptr addr1, TCGv_guestptr addr2)
+{
+    if(!are_multiple_cpus_registered()) {
+        return;
+    }
+
+    TCGv_guestptr slot1 = tcg_temp_local_new();
+    TCGv_guestptr slot2 = tcg_temp_local_new();
+    tcg_gen_andi_tl(slot1, addr1, (target_ulong)hst_guest_address_mask);
+    tcg_gen_andi_tl(slot2, addr2, (target_ulong)hst_guest_address_mask);
+
+    /* Enforce strict ascending HST slot-index lock order across all two-slot
+     * operations (preventing ABBA deadlocks across table wrap-around boundaries)
+     * and collapse identical slots into a single lock (preventing 1-slot HST
+     * reentrant self-lock aborts). */
+    TCGv_guestptr first_addr = tcg_temp_local_new();
+    TCGv_guestptr second_addr = tcg_temp_local_new();
+    tcg_gen_movcond_tl(TCG_COND_LEU, first_addr, slot1, slot2, addr1, addr2);
+    tcg_gen_movcond_tl(TCG_COND_LEU, second_addr, slot1, slot2, addr2, addr1);
+
+    gen_store_table_lock(env, first_addr);
+
+    int done = gen_new_label();
+    tcg_gen_brcond_tl(TCG_COND_EQ, slot1, slot2, done);
+    gen_store_table_lock_high(env, second_addr);
+    gen_set_label(done);
+
+    tcg_temp_free(second_addr);
+    tcg_temp_free(first_addr);
+    tcg_temp_free(slot2);
+    tcg_temp_free(slot1);
+}
+
+static void gen_store_table_unlock_pair(CPUState *env, TCGv_guestptr addr1, TCGv_guestptr addr2)
+{
+    if(!are_multiple_cpus_registered()) {
+        return;
+    }
+
+    TCGv_guestptr slot1 = tcg_temp_new();
+    TCGv_guestptr slot2 = tcg_temp_new();
+    tcg_gen_andi_tl(slot1, addr1, (target_ulong)hst_guest_address_mask);
+    tcg_gen_andi_tl(slot2, addr2, (target_ulong)hst_guest_address_mask);
+
+    TCGv_guestptr first_addr = tcg_temp_local_new();
+    TCGv_guestptr second_addr = tcg_temp_local_new();
+    tcg_gen_movcond_tl(TCG_COND_LEU, first_addr, slot1, slot2, addr1, addr2);
+    tcg_gen_movcond_tl(TCG_COND_LEU, second_addr, slot1, slot2, addr2, addr1);
+
+    int single_slot = gen_new_label();
+    tcg_gen_brcond_tl(TCG_COND_EQ, slot1, slot2, single_slot);
+    tcg_temp_free(slot1);
+    tcg_temp_free(slot2);
+
+    gen_store_table_unlock_high(env, second_addr);
+
+    gen_set_label(single_slot);
+    gen_store_table_unlock(env, first_addr);
+    tcg_temp_free(second_addr);
+    tcg_temp_free(first_addr);
+}
+
 void gen_store_table_lock_128(CPUState *env, TCGv_guestptr guest_addr_low, TCGv_guestptr guest_addr_high)
 {
 #ifdef DEBUG
@@ -324,13 +386,68 @@ void gen_store_table_lock_128(CPUState *env, TCGv_guestptr guest_addr_low, TCGv_
     tcg_temp_free_ptr(comp_addr);
 #endif
 
-    /* To avoid deadlocks, the order is important and should always lock the lowest 64 bits first */
-    gen_store_table_lock(env, guest_addr_low);
-    gen_store_table_lock_high(env, guest_addr_high);
+    gen_store_table_lock_pair(env, guest_addr_low, guest_addr_high);
 }
 
 void gen_store_table_unlock_128(CPUState *env, TCGv_guestptr guest_addr_low, TCGv_guestptr guest_addr_high)
 {
-    gen_store_table_unlock(env, guest_addr_low);
-    gen_store_table_unlock_high(env, guest_addr_high);
+    gen_store_table_unlock_pair(env, guest_addr_low, guest_addr_high);
+}
+
+void gen_store_table_lock_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size)
+{
+    if(!are_multiple_cpus_registered()) {
+        return;
+    }
+    if(access_size <= 1) {
+        gen_store_table_lock(env, guest_address);
+        return;
+    }
+
+    TCGv_guestptr end_address = tcg_temp_local_new();
+    tcg_gen_addi_tl(end_address, guest_address, access_size - 1);
+    gen_store_table_lock_pair(env, guest_address, end_address);
+    tcg_temp_free(end_address);
+}
+
+void gen_store_table_set_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size)
+{
+    gen_store_table_set(env, guest_address);
+    if(!are_multiple_cpus_registered() || access_size <= 1) {
+        return;
+    }
+
+    TCGv_guestptr end_address = tcg_temp_local_new();
+    tcg_gen_addi_tl(end_address, guest_address, access_size - 1);
+
+    TCGv_guestptr slot1 = tcg_temp_new();
+    TCGv_guestptr slot2 = tcg_temp_new();
+    tcg_gen_andi_tl(slot1, guest_address, (target_ulong)hst_guest_address_mask);
+    tcg_gen_andi_tl(slot2, end_address, (target_ulong)hst_guest_address_mask);
+
+    int same_slot = gen_new_label();
+    tcg_gen_brcond_tl(TCG_COND_EQ, slot1, slot2, same_slot);
+    tcg_temp_free(slot1);
+    tcg_temp_free(slot2);
+
+    gen_store_table_set(env, end_address);
+
+    gen_set_label(same_slot);
+    tcg_temp_free(end_address);
+}
+
+void gen_store_table_unlock_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size)
+{
+    if(!are_multiple_cpus_registered()) {
+        return;
+    }
+    if(access_size <= 1) {
+        gen_store_table_unlock(env, guest_address);
+        return;
+    }
+
+    TCGv_guestptr end_address = tcg_temp_local_new();
+    tcg_gen_addi_tl(end_address, guest_address, access_size - 1);
+    gen_store_table_unlock_pair(env, guest_address, end_address);
+    tcg_temp_free(end_address);
 }
