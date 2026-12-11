@@ -2547,7 +2547,7 @@ static void gen_sc(CPUState *env, TCGv result, TCGv value, TCGv guest_address, T
     } else {
         tcg_gen_qemu_st32_unsafe(value, guest_address, mem_index);
     }
-    gen_store_table_set(env, guest_address);
+    gen_store_table_invalidate(env, guest_address);
 
     //  Zero value in rd indicates SC success.
     tcg_gen_movi_tl(result, 0);
@@ -2706,6 +2706,11 @@ static void gen_atomic_fetch_and_op(DisasContext *dc, uint32_t opc, TCGv result,
         return;
     }
     bool is_sc = (opc == OPC_RISC_SC_W) | (opc == OPC_RISC_SC_D);
+#if defined(TARGET_RISCV64)
+    bool is_lr = (opc == OPC_RISC_LR_W) | (opc == OPC_RISC_LR_D);
+#else
+    bool is_lr = (opc == OPC_RISC_LR_W);
+#endif
     TCGv reserved_result = tcg_temp_local_new();
 
     if(is_sc) {
@@ -2750,8 +2755,10 @@ static void gen_atomic_fetch_and_op(DisasContext *dc, uint32_t opc, TCGv result,
             break;
     }
 
-    if(!is_sc) {
+    if(is_lr) {
         gen_store_table_set(env, source1);
+    } else if(!is_sc) {
+        gen_store_table_invalidate(env, source1);
     }
     tcg_temp_free(reserved_result);
 }
@@ -2950,7 +2957,7 @@ static void gen_atomic_compare_and_swap(DisasContext *dc, uint32_t opc, TCGv res
 #endif
     }
 
-    gen_store_table_set(env, source1);
+    gen_store_table_invalidate(env, source1);
 }
 
 static void gen_alignment_check(DisasContext *dc, TCGv address, target_ulong alignment, int exception)
@@ -3041,11 +3048,11 @@ static void gen_atomic(CPUState *env, DisasContext *dc, uint32_t opc, int rd, in
     int funct5_bits = MASK_FUNCT5(opc);
     switch(funct5_bits) {
         case FUNCT5_AMOCAS:
-            //  gen_store_table_set() is called inside gen_atomic_compare_and_swap().
+            //  gen_store_table_invalidate() is called inside gen_atomic_compare_and_swap().
             gen_atomic_compare_and_swap(dc, opc, result, source1, source2, rs2 == 0 ? 0 : rs2 + 1, rd == 0 ? 0 : rd + 1);
             break;
         default:
-            //  gen_store_table_set() is called inside gen_atomic_fetch_and_op().
+            //  gen_store_table_set()/invalidate() is called inside gen_atomic_fetch_and_op().
             gen_atomic_fetch_and_op(dc, opc, result, source1, source2);
             break;
     }

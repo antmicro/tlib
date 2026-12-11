@@ -5033,7 +5033,7 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //      STREX clears the global monitor only if the STREX updates memory.
     //
     //  This means the hash table reservation is invalidated only at this point.
-    gen_store_table_set(cpu, addr);
+    gen_store_table_invalidate(cpu, addr);
     tcg_gen_movi_i32(cpu_R[rd], 0);
     tcg_temp_free_i32(t0);
     tcg_gen_br(done);
@@ -6977,7 +6977,7 @@ static bool op_swp(DisasContext *s, arg_SWP *a, MemOp opc)
     tmp = load_reg(s, a->rt2);
     gen_store_table_lock(cpu, taddr);
     tcg_gen_atomic_xchg_i32(tmp, taddr, tmp, get_mem_index(s), opc);
-    gen_store_table_set(cpu, taddr);
+    gen_store_table_invalidate(cpu, taddr);
     gen_store_table_unlock(cpu, taddr);
     tcg_temp_free(taddr);
 
