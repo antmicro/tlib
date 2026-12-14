@@ -716,7 +716,7 @@ void HELPER(handle_pre_stack_access_hook)(uint64_t address, uint32_t width, uint
     tlib_handle_pre_stack_access_hook(address, width, is_write);
 }
 
-void tlib_raise_bus_fault(uint32_t address, int access_type)
+void tlib_raise_bus_fault(uint64_t address, int access_type)
 {
     switch(access_type) {
         case BUS_FAULT_STORE:

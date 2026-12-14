@@ -1248,12 +1248,12 @@ void tlib_after_load(void *env)
 
 EXC_VOID_1(tlib_after_load, void *, env)
 
-__attribute__((weak)) void tlib_raise_bus_fault(uint32_t address, int access_type)
+__attribute__((weak)) void tlib_raise_bus_fault(uint64_t address, int access_type)
 {
     tlib_abortf("This architecture does not implement the bus fault. Returning -1u as a bus fault address");
 }
 
-EXC_VOID_2(tlib_raise_bus_fault, uint32_t, address, bool, access_type_store)
+EXC_VOID_2(tlib_raise_bus_fault, uint64_t, address, bool, access_type_store)
 
 void tlib_enable_read_cache(uint64_t access_address, uint64_t not_cached_count, uint64_t cached_count)
 {

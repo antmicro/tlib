@@ -5295,7 +5295,7 @@ void cpu_after_cycles_per_instruction_change(CPUState *env)
     pmu_recalculate_cycles_instruction_limit();
 }
 
-void tlib_raise_bus_fault(uint32_t address, int access_type)
+void tlib_raise_bus_fault(uint64_t address, int access_type)
 {
 #ifdef TARGET_PROTO_ARM_M
     if(cpu->v7m.exception_phase_fault == 0) {
