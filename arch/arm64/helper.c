@@ -1632,3 +1632,40 @@ STUB_MVE_HELPER(uqrshll48)
 STUB_MVE_HELPER(uqrshll)
 STUB_MVE_HELPER(uqrshl)
 STUB_MVE_HELPER(ushll)
+
+//  Makes the instruction whose bus access is in progress take a synchronous External abort.
+void tlib_raise_bus_fault(uint64_t address, int access_type)
+{
+    uint32_t target_el = exception_target_el(cpu);
+    bool same_el = target_el == arm_current_el(cpu);
+    //  HCR_EL2.TGE sends exceptions aimed at EL1 to EL2. `raise_exception_internal` does this for other
+    //  exceptions, but an exception raised from a bus access callback never passes through it.
+    if(target_el == 1 && (arm_hcr_el2_eff(cpu) & HCR_TGE)) {
+        target_el = 2;
+    }
+    if(!arm_el_is_aa64(cpu, target_el)) {
+        tlib_abortf("Failed bus access, External aborts taken to AArch32 are not supported");
+        return;
+    }
+
+    //  The fault address register takes the virtual address of the access, `address` is its address on the bus.
+    cpu->exception.vaddress = cpu->mem_io_vaddr;
+    cpu->exception.target_el = target_el;
+
+    //  The fault status code already marks the abort as External. The external abort type bit can add a further
+    //  classification that each implementation defines for itself, but Renode doesn't define one.
+    bool external_abort_type = false;
+    cpu->exception.syndrome = syn_data_abort_no_iss(/* exception class for an abort from the same level */ same_el,
+                                                    /* fault address register not valid */ false,
+                                                    /* external abort type */ external_abort_type,
+                                                    /* cache maintenance */ false,
+                                                    /* stage 1 translation table walk */ false,
+                                                    /* write, not read */ access_type == BUS_FAULT_STORE,
+                                                    /* data fault status code */ SYN_FAULT_EXTERNAL_NO_LEVEL);
+    //  The syndrome above has only the fault's part. The access size and register come from the load or store
+    //  instruction, and `restore_state_to_opc` adds them when tlib finds that instruction in the translation block.
+    cpu->exception.dabt_syndrome_partial = true;
+
+    cpu->tb_interrupt_exception_from_callback = EXCP_DATA_ABORT;
+    cpu->tb_interrupt_request_from_callback = TB_INTERRUPT_SYNCHRONOUS_EXCEPTION;
+}
