@@ -1906,6 +1906,7 @@ static inline int tcg_gen_code_common(TCGContext *s, uint8_t *gen_code_buf)
         op_index++;
     }
 the_end:
+    s->current_code = NULL;
     if(num_insns >= 0) {
         tcg->gen_insn_end_off[num_insns] = tcg_current_code_size(s);
     }
