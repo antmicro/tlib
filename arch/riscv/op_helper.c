@@ -414,6 +414,10 @@ inline void csr_write_helper(CPUState *env, target_ulong val_to_write, target_ul
                     mask |= MSTATUS_TVM | MSTATUS_TSR;
                 }
             }
+            if(env->privilege_architecture >= RISCV_PRIV1_11 &&
+               (riscv_has_ext(env, RISCV_FEATURE_RVS) || riscv_has_ext(env, RISCV_FEATURE_RVU))) {
+                mask |= MSTATUS_TW;
+            }
 
             if(env->privilege_architecture < RISCV_PRIV1_10) {
                 if((val_to_write ^ mstatus) & (MSTATUS_MXR | MSTATUS_MPP | MSTATUS_MPRV | MSTATUS_SUM | MSTATUS_VM)) {
@@ -1399,6 +1403,10 @@ target_ulong helper_mret(CPUState *env, target_ulong cpu_pc_deb)
 
 void helper_wfi(CPUState *env)
 {
+    if((env->priv == PRV_U && riscv_has_ext(env, RISCV_FEATURE_RVS)) ||
+       (env->priv != PRV_M && env->privilege_architecture >= RISCV_PRIV1_11 && (env->mstatus & MSTATUS_TW))) {
+        helper_raise_illegal_instruction(env);
+    }
     /* To treat wfi as nop (as described in the specification), additional facilities, outside of this translation library, are
      * required. */
     env->wfi = 1;
