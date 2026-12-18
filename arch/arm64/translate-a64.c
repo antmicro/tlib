@@ -2449,20 +2449,24 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv_i64 addr, 
     TCGv_i64 temp_val = tcg_temp_local_new_i64();
     TCGv_i64 temp_val_high = tcg_temp_local_new_i64();
     TCGv_i64 addr_high = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr_high = tcg_temp_local_new_i64();
     bool is_128_pair = is_pair && size == MO_64;
 
+    gen_store_table_translate(cpu, phys_addr, addr, idx);
     if(is_128_pair) {
         /*
             In the case of a 128-bit LDXP, we need to acquire two consecutive
             store-table locks to gain exclusivity over the entire 128-bit memory region.
         */
         tcg_gen_addi_i64(addr_high, addr, sizeof(uint64_t));
-        gen_store_table_lock_128(cpu, addr, addr_high);
-        gen_store_table_set(cpu, addr_high);
+        tcg_gen_addi_i64(phys_addr_high, phys_addr, sizeof(uint64_t));
+        gen_store_table_lock_128(cpu, phys_addr, phys_addr_high);
+        gen_store_table_set(cpu, phys_addr_high);
     } else {
-        gen_store_table_lock(cpu, addr);
+        gen_store_table_lock(cpu, phys_addr);
     }
-    gen_store_table_set(cpu, addr);
+    gen_store_table_set(cpu, phys_addr);
 
     tlib_assert(size <= MO_64);
     if(is_pair) {
@@ -2495,14 +2499,16 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv_i64 addr, 
         tcg_gen_qemu_ld_i64(temp_val, addr, idx, memop);
         tcg_gen_mov_i64(cpu_reg(s, rt), temp_val);
     }
-    tcg_gen_mov_i64(reserved_address, addr);
+    tcg_gen_mov_i64(reserved_address, phys_addr);
 
     if(is_128_pair) {
-        gen_store_table_unlock_128(cpu, addr, addr_high);
+        gen_store_table_unlock_128(cpu, phys_addr, phys_addr_high);
     } else {
-        gen_store_table_unlock(cpu, addr);
+        gen_store_table_unlock(cpu, phys_addr);
     }
 
+    tcg_temp_free_i64(phys_addr_high);
+    tcg_temp_free_i64(phys_addr);
     tcg_temp_free_i64(addr_high);
     tcg_temp_free_i64(temp_val);
     tcg_temp_free_i64(temp_val_high);
@@ -2510,19 +2516,24 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv_i64 addr, 
 
 static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i64 addr, int size, int is_pair)
 {
+    int idx = get_mem_index(s);
     TCGv_i64 tmp = tcg_temp_new_i64();
     TCGv_i64 addr_high = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr_high = tcg_temp_local_new_i64();
     bool is_128_pair = is_pair && size == MO_64;
 
+    gen_store_table_translate(cpu, phys_addr, addr, idx);
     if(is_128_pair) {
         /*
             In the case of a 128-bit STXP, we need to acquire two consecutive
             store-table locks to gain exclusivity over the entire 128-bit memory region.
         */
         tcg_gen_addi_i64(addr_high, addr, sizeof(uint64_t));
-        gen_store_table_lock_128(cpu, addr, addr_high);
+        tcg_gen_addi_i64(phys_addr_high, phys_addr, sizeof(uint64_t));
+        gen_store_table_lock_128(cpu, phys_addr, phys_addr_high);
     } else {
-        gen_store_table_lock(cpu, addr);
+        gen_store_table_lock(cpu, phys_addr);
     }
 
     int done = gen_new_label();
@@ -2560,7 +2571,7 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
      */
 
     int address_reserved = gen_new_label();
-    tcg_gen_brcond_i64(TCG_COND_EQ, reserved_address, addr, address_reserved);
+    tcg_gen_brcond_i64(TCG_COND_EQ, reserved_address, phys_addr, address_reserved);
 
     //  Didn't branch above, then the address wasn't reserved, so we fail...
     tcg_gen_br(fail);
@@ -2570,13 +2581,13 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //  Check if address is reserved.
     TCGv_i64 reserved_result = tcg_temp_new_i64();
 
-    gen_store_table_check(cpu, reserved_result, addr);
+    gen_store_table_check(cpu, reserved_result, phys_addr);
 
     //  If address is not reserved (i.e. reserved_result = 0), jump to fail block.
     tcg_gen_brcondi_i64(TCG_COND_EQ, reserved_result, 0, fail);
 
     if(is_128_pair) {
-        gen_store_table_check(cpu, reserved_result, addr_high);
+        gen_store_table_check(cpu, reserved_result, phys_addr_high);
 
         //  If address is not reserved (i.e. reserved_result = 0), jump to fail block.
         tcg_gen_brcondi_i64(TCG_COND_EQ, reserved_result, 0, fail);
@@ -2614,9 +2625,9 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //
     //  This means the hash table reservation is invalidated only at this point.
     if(is_128_pair) {
-        gen_store_table_set(cpu, addr_high);
+        gen_store_table_set(cpu, phys_addr_high);
     }
-    gen_store_table_set(cpu, addr);
+    gen_store_table_set(cpu, phys_addr);
     //  Zero value in rd indicates STX success.
     tcg_gen_movi_i64(cpu_reg(s, rd), 0);
 
@@ -2630,9 +2641,9 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     gen_set_label(done);
 
     if(is_128_pair) {
-        gen_store_table_unlock_128(cpu, addr, addr_high);
+        gen_store_table_unlock_128(cpu, phys_addr, phys_addr_high);
     } else {
-        gen_store_table_unlock(cpu, addr);
+        gen_store_table_unlock(cpu, phys_addr);
     }
 
     //  Regardless of success or failure, executing an STX instruction invalidates any reservation held by this core.
@@ -2640,6 +2651,8 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
 
     tcg_temp_free_i64(reserved_result);
     tcg_temp_free_i64(tmp);
+    tcg_temp_free_i64(phys_addr_high);
+    tcg_temp_free_i64(phys_addr);
     tcg_temp_free_i64(addr_high);
 }
 
@@ -2654,10 +2667,13 @@ static void gen_compare_and_swap(DisasContext *s, int rs, int rt, int rn, int si
         gen_check_sp_alignment(s);
     }
     clean_addr = gen_mte_check1(s, cpu_reg_sp(s, rn), true, rn != 31, size);
-    gen_store_table_lock(cpu, clean_addr);
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    gen_store_table_translate(cpu, phys_addr, clean_addr, memidx);
+    gen_store_table_lock(cpu, phys_addr);
     tcg_gen_atomic_cmpxchg_i64_unsafe(tcg_rs, clean_addr, tcg_rs, tcg_rt, memidx, size | MO_ALIGN | s->be_data);
-    gen_store_table_set(cpu, clean_addr);
-    gen_store_table_unlock(cpu, clean_addr);
+    gen_store_table_set(cpu, phys_addr);
+    gen_store_table_unlock(cpu, phys_addr);
+    tcg_temp_free_i64(phys_addr);
 }
 
 static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, int size)
@@ -2675,9 +2691,11 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
 
     /* This is a single atomic access, despite the "pair". */
     clean_addr = gen_mte_check1(s, cpu_reg_sp(s, rn), true, rn != 31, size + 1);
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    gen_store_table_translate(cpu, phys_addr, clean_addr, memidx);
 
     if(size == MO_32) {
-        gen_store_table_lock(cpu, clean_addr);
+        gen_store_table_lock(cpu, phys_addr);
 
         TCGv_i64 cmp = tcg_temp_new_i64();
         TCGv_i64 val = tcg_temp_new_i64();
@@ -2700,13 +2718,15 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
         }
         tcg_temp_free_i64(cmp);
 
-        gen_store_table_set(cpu, clean_addr);
-        gen_store_table_unlock(cpu, clean_addr);
+        gen_store_table_set(cpu, phys_addr);
+        gen_store_table_unlock(cpu, phys_addr);
     } else {
         TCGv_i64 d1 = tcg_temp_local_new_i64();
         TCGv_i64 d2 = tcg_temp_local_new_i64();
         TCGv_i64 clean_addr_high = tcg_temp_local_new_i64();
+        TCGv_i64 phys_addr_high = tcg_temp_local_new_i64();
         tcg_gen_addi_i64(clean_addr_high, clean_addr, sizeof(uint64_t));
+        tcg_gen_addi_i64(phys_addr_high, phys_addr, sizeof(uint64_t));
         TCGv_i64 c1 = tcg_temp_local_new_i64();
         TCGv_i64 c2 = tcg_temp_local_new_i64();
         TCGv_i64 zero = tcg_const_local_i64(0);
@@ -2715,7 +2735,7 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
             In the case of a 128-bit CASP, we need to acquire two consecutive
             store-table locks to gain exclusivity over the entire 128-bit memory region.
         */
-        gen_store_table_lock_128(cpu, clean_addr, clean_addr_high);
+        gen_store_table_lock_128(cpu, phys_addr, phys_addr_high);
 
         /* Load the two words, in memory order.  */
         tcg_gen_qemu_ld_i64(d1, clean_addr, memidx, MO_64 | MO_ALIGN_16 | s->be_data);
@@ -2741,12 +2761,14 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
         tcg_temp_free_i64(d1);
         tcg_temp_free_i64(d2);
 
-        gen_store_table_set(cpu, clean_addr);
-        gen_store_table_set(cpu, clean_addr_high);
-        gen_store_table_unlock_128(cpu, clean_addr, clean_addr_high);
+        gen_store_table_set(cpu, phys_addr);
+        gen_store_table_set(cpu, phys_addr_high);
+        gen_store_table_unlock_128(cpu, phys_addr, phys_addr_high);
 
+        tcg_temp_free_i64(phys_addr_high);
         tcg_temp_free_i64(clean_addr_high);
     }
+    tcg_temp_free_i64(phys_addr);
 }
 
 /* Update the Sixty-Four bit (SF) registersize. This logic is derived
@@ -3517,10 +3539,14 @@ static void disas_ldst_atomic(DisasContext *s, uint32_t insn, int size, int rt, 
     /* The tcg atomic primitives are all full barriers.  Therefore we
      * can ignore the Acquire and Release bits of this instruction.
      */
-    gen_store_table_lock(cpu, clean_addr);
-    fn(tcg_rt, clean_addr, tcg_rs, get_mem_index(s), mop);
-    gen_store_table_set(cpu, clean_addr);
-    gen_store_table_unlock(cpu, clean_addr);
+    int memidx = get_mem_index(s);
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    gen_store_table_translate(cpu, phys_addr, clean_addr, memidx);
+    gen_store_table_lock(cpu, phys_addr);
+    fn(tcg_rt, clean_addr, tcg_rs, memidx, mop);
+    gen_store_table_set(cpu, phys_addr);
+    gen_store_table_unlock(cpu, phys_addr);
+    tcg_temp_free_i64(phys_addr);
 
     if((mop & MO_SIGN) && size != MO_64) {
         tcg_gen_ext32u_i64(tcg_rt, tcg_rt);
