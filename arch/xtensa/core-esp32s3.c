@@ -35,5 +35,16 @@
 
 #include "core-esp32s3/xtensa-modules.c.inc"
 
-XtensaConfig esp32s3
-    __attribute__((unused)) = { .name = "esp32s3", .isa_internal = &xtensa_modules, .clock_freq_khz = 140000, DEFAULT_SECTIONS };
+XtensaConfig esp32s3 __attribute__((unused)) = {
+    .name = "esp32s3",
+    .isa_internal = &xtensa_modules,
+    .clock_freq_khz = 140000,
+    // Prefer the single-precision handlers, then look up e.g. LSIP and SSIP.
+    .opcode_translators =
+        (const XtensaOpcodeTranslators *[]) {
+                                             &xtensa_core_opcodes,
+                                             &xtensa_fpu2000_opcodes,
+                                             &xtensa_fpu_opcodes,
+                                             NULL, },
+    DEFAULT_SECTIONS
+};
