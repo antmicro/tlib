@@ -2865,7 +2865,7 @@ static int get_phys_addr_mpu(CPUState *env, uint32_t address, int access_type, i
                 tlib_printf(LOG_LEVEL_WARNING,
                             "MPU region base address 0x%x is not naturally aligned for size 0x%" PRIx64 ", adjusting to 0x%x. "
                             "This is UNPREDICTABLE in ARMv7, verify that your platform ignores the lower bits like NXP S32K388",
-                            width, (uint64_t)mask + 1, base & (~mask));
+                            base, (uint64_t)mask + 1, base & (~mask));
             }
             base = base & (~mask);
         }
