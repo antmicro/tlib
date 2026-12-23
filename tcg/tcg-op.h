@@ -2992,6 +2992,16 @@ static inline void tcg_gen_qemu_st8(TCGv arg, TCGv addr, int mem_index)
     gen_store_table_unlock(cpu, addr);
 }
 
+static inline void tcg_gen_qemu_st8_unsafe(TCGv arg, TCGv addr, int mem_index)
+{
+    tcg_request_block_interrupt_check();
+#if TARGET_LONG_BITS == 32
+    tcg_gen_op3i_i32(INDEX_op_qemu_st8, arg, addr, mem_index);
+#else
+    tcg_gen_op4i_i32(INDEX_op_qemu_st8, TCGV_LOW(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
+#endif
+}
+
 static inline void tcg_gen_qemu_st16(TCGv arg, TCGv addr, int mem_index)
 {
     gen_store_table_lock(cpu, addr);
@@ -3005,6 +3015,16 @@ static inline void tcg_gen_qemu_st16(TCGv arg, TCGv addr, int mem_index)
     gen_store_table_unlock(cpu, addr);
 }
 
+static inline void tcg_gen_qemu_st16_unsafe(TCGv arg, TCGv addr, int mem_index)
+{
+    tcg_request_block_interrupt_check();
+#if TARGET_LONG_BITS == 32
+    tcg_gen_op3i_i32(INDEX_op_qemu_st16, arg, addr, mem_index);
+#else
+    tcg_gen_op4i_i32(INDEX_op_qemu_st16, TCGV_LOW(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
+#endif
+}
+
 static inline void tcg_gen_qemu_st32(TCGv arg, TCGv addr, int mem_index)
 {
     gen_store_table_lock(cpu, addr);
@@ -3016,6 +3036,16 @@ static inline void tcg_gen_qemu_st32(TCGv arg, TCGv addr, int mem_index)
 #endif
     gen_store_table_set(cpu, addr);
     gen_store_table_unlock(cpu, addr);
+}
+
+static inline void tcg_gen_qemu_st32_unsafe(TCGv arg, TCGv addr, int mem_index)
+{
+    tcg_request_block_interrupt_check();
+#if TARGET_LONG_BITS == 32
+    tcg_gen_op3i_i32(INDEX_op_qemu_st32, arg, addr, mem_index);
+#else
+    tcg_gen_op4i_i32(INDEX_op_qemu_st32, TCGV_LOW(arg), TCGV_LOW(addr), TCGV_HIGH(addr), mem_index);
+#endif
 }
 
 static inline void tcg_gen_qemu_st64(TCGv_i64 arg, TCGv addr, int mem_index)
@@ -3085,10 +3115,22 @@ static inline void tcg_gen_qemu_st8(TCGv arg, TCGv addr, int mem_index)
     tcg_gen_qemu_st_op(INDEX_op_qemu_st8, arg, addr, mem_index);
 }
 
+static inline void tcg_gen_qemu_st8_unsafe(TCGv arg, TCGv addr, int mem_index)
+{
+    tcg_request_block_interrupt_check();
+    tcg_gen_qemu_st_op_unsafe(INDEX_op_qemu_st8, arg, addr, mem_index);
+}
+
 static inline void tcg_gen_qemu_st16(TCGv arg, TCGv addr, int mem_index)
 {
     tcg_request_block_interrupt_check();
     tcg_gen_qemu_st_op(INDEX_op_qemu_st16, arg, addr, mem_index);
+}
+
+static inline void tcg_gen_qemu_st16_unsafe(TCGv arg, TCGv addr, int mem_index)
+{
+    tcg_request_block_interrupt_check();
+    tcg_gen_qemu_st_op_unsafe(INDEX_op_qemu_st16, arg, addr, mem_index);
 }
 
 static inline void tcg_gen_qemu_st32(TCGv arg, TCGv addr, int mem_index)

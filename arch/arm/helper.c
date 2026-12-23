@@ -585,6 +585,7 @@ void cpu_reset(CPUState *env)
     uint32_t number_of_sau_regions = env->number_of_sau_regions;
 #endif
     memset(env, 0, RESET_OFFSET);
+    env->reserved_address = 0;
     if(id) {
         cpu_reset_model_id(env, id);
     }
@@ -1231,6 +1232,9 @@ void do_v7m_exception_exit(CPUState *env)
     uint32_t pre_unstack_fpscr;
     uint32_t pre_unstack_vpr;
     bool fp_unstack_started = false;
+
+    env->reserved_address = 0;
+    env->exclusive_val = 0;
 
     type = env->regs[15];
     bool exception_was_secure = env->v7m.has_trustzone && (type & ARM_EXC_RETURN_ES_MASK);
@@ -2387,6 +2391,9 @@ void do_interrupt(CPUState *env)
         do_semihosting(env);
         return;
     }
+
+    env->reserved_address = 0;
+    env->exclusive_val = 0;
 
     if(env->interrupt_begin_callback_enabled) {
         tlib_on_interrupt_begin(env->exception_index);

@@ -27,6 +27,7 @@
 
 #include "cpu.h"
 #include "exec-all.h"
+#include "hash-table-store-test.h"
 #include "system_registers.h"
 #include "tcg-mo.h"
 #include "ttable.h"
@@ -76,8 +77,8 @@
 /* We reuse the same 64-bit temporaries for efficiency.  */
 static TCGv_i64 cpu_V0, cpu_V1, cpu_M0;
 static TCGv_i32 cpu_R[16];
+static TCGv_i32 cpu_reserved_address;
 static TCGv_i32 cpu_exclusive_val;
-static TCGv_i32 cpu_exclusive_high;
 
 /* FIXME:  These should be removed.  */
 static TCGv cpu_F0s, cpu_F1s;
@@ -96,8 +97,8 @@ void translate_init(void)
 #ifdef TARGET_ARM64
     cpu_pc = tcg_global_mem_new(TCG_AREG0, offsetof(CPUState, pc), "pc");
 #endif
+    cpu_reserved_address = tcg_global_mem_new_i32(TCG_AREG0, offsetof(CPUState, reserved_address), "reserved_address");
     cpu_exclusive_val = tcg_global_mem_new_i32(TCG_AREG0, offsetof(CPUState, exclusive_val), "exclusive_val");
-    cpu_exclusive_high = tcg_global_mem_new_i32(TCG_AREG0, offsetof(CPUState, exclusive_high), "exclusive_high");
 }
 
 /* These instructions trap after executing, so defer them until after the
@@ -4457,6 +4458,8 @@ static void gen_exception_return(DisasContext *s, TCGv pc)
         gen_helper_on_interrupt_end_event(exception_index);
         tcg_temp_free_i64(exception_index);
     }
+    tcg_gen_movi_i32(cpu_reserved_address, 0);
+    tcg_gen_movi_i32(cpu_exclusive_val, 0);
     store_reg(s, 15, pc);
     tmp = load_cpu_field(spsr);
     gen_set_cpsr(tmp, 0xffffffff);
@@ -4467,6 +4470,8 @@ static void gen_exception_return(DisasContext *s, TCGv pc)
 /* Generate a v6 exception return.  Marks both values as dead.  */
 static void gen_rfe(DisasContext *s, TCGv pc, TCGv cpsr)
 {
+    tcg_gen_movi_i32(cpu_reserved_address, 0);
+    tcg_gen_movi_i32(cpu_exclusive_val, 0);
     gen_set_cpsr(cpsr, 0xffffffff);
     tcg_temp_free_i32(cpsr);
     store_reg(s, 15, pc);
@@ -7831,20 +7836,16 @@ static void gen_logicq_cc(TCGv_i64 val)
     tcg_temp_free_i32(tmp);
 }
 
-/* Load/Store exclusive instructions are implemented by remembering
-   the value/address loaded, and seeing if these are the same
-   when the store is performed. This should be is sufficient to implement
-   the architecturally mandated semantics, and avoids having to monitor
-   regular stores.
-
-   In system emulation mode only one CPU will be running at once, so
-   this sequence is effectively atomic.  In user emulation mode we
-   throw an exception and handle the atomic operation elsewhere.  */
+/* Load/Store exclusive relies on the Hash table-based Store Test (HST) for the
+   global monitor (invalidated by ordinary stores on both fast and slow paths)
+   paired with per-CPU local monitor state (reserved_address + exclusive_val
+   active flag).  */
 static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv addr, int size)
 {
     TCGv tmp = 0;
 
-    gen_helper_acquire_global_memory_lock(cpu_env);
+    gen_store_table_lock(cpu, addr);
+    gen_store_table_set(cpu, addr);
 
     switch(size) {
         case 0:
@@ -7860,30 +7861,24 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv addr, int 
         default:
             abort();
     }
-    tcg_gen_mov_i32(cpu_exclusive_val, tmp);
     store_reg(s, rt, tmp);
     if(size == 3) {
         TCGv tmp2 = tcg_temp_new_i32();
         tcg_gen_addi_i32(tmp2, addr, 4);
         tmp = gen_ld32(tmp2, context_to_mmu_index(s));
         tcg_temp_free_i32(tmp2);
-        tcg_gen_mov_i32(cpu_exclusive_high, tmp);
         store_reg(s, rt2, tmp);
     }
 
-    gen_helper_reserve_address(cpu_env, addr, tcg_const_i32(1));
-    gen_helper_release_global_memory_lock(cpu_env);
+    tcg_gen_mov_i32(cpu_reserved_address, addr);
+    tcg_gen_movi_i32(cpu_exclusive_val, 1);
+    gen_store_table_unlock(cpu, addr);
 }
 
 static void gen_clrex(DisasContext *s)
 {
-    //  We need to reset the address, for the load/store exclusive instructions to work on single-core systems
-    tcg_gen_movi_i32(cpu_exclusive_val, -1);
-    tcg_gen_movi_i32(cpu_exclusive_high, -1);
-
-    gen_helper_acquire_global_memory_lock(cpu_env);
-    gen_helper_cancel_reservation(cpu_env);
-    gen_helper_release_global_memory_lock(cpu_env);
+    tcg_gen_movi_i32(cpu_reserved_address, 0);
+    tcg_gen_movi_i32(cpu_exclusive_val, 0);
 }
 
 static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv addr, int size)
@@ -7892,77 +7887,54 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv a
     int done_label;
     int fail_label;
 
-    /* if (env->exclusive_addr == addr && env->exclusive_val == [addr]) {
-         [addr] = {Rt};
-         {Rd} = 0;
-       } else {
-         {Rd} = 1;
-       } */
     fail_label = gen_new_label();
     done_label = gen_new_label();
 
-    gen_helper_acquire_global_memory_lock(cpu_env);
+    gen_store_table_lock(cpu, addr);
 
-    TCGv_i32 has_reservation = tcg_temp_new_i32();
-    gen_helper_check_address_reservation(has_reservation, cpu_env, addr);
-    tcg_gen_brcondi_i32(TCG_COND_NE, has_reservation, 0, fail_label);
-    tcg_temp_free_i32(has_reservation);
+    tcg_gen_brcondi_i32(TCG_COND_EQ, cpu_exclusive_val, 0, fail_label);
+    tcg_gen_brcond_i32(TCG_COND_NE, cpu_reserved_address, addr, fail_label);
 
-    switch(size) {
-        case 0:
-            tmp = gen_ld8u(addr, context_to_mmu_index(s));
-            break;
-        case 1:
-            tmp = gen_ld16u(addr, context_to_mmu_index(s));
-            break;
-        case 2:
-        case 3:
-            tmp = gen_ld32(addr, context_to_mmu_index(s));
-            break;
-        default:
-            abort();
-    }
-    tcg_gen_brcond_i32(TCG_COND_NE, tmp, cpu_exclusive_val, fail_label);
-    tcg_temp_free_i32(tmp);
-    if(size == 3) {
-        TCGv tmp2 = tcg_temp_new_i32();
-        tcg_gen_addi_i32(tmp2, addr, 4);
-        tmp = gen_ld32(tmp2, context_to_mmu_index(s));
-        tcg_temp_free_i32(tmp2);
-        tcg_gen_brcond_i32(TCG_COND_NE, tmp, cpu_exclusive_high, fail_label);
-        tcg_temp_free_i32(tmp);
-    }
+    TCGv_i32 reserved_result = tcg_temp_new_i32();
+    gen_store_table_check(cpu, reserved_result, addr);
+    tcg_gen_brcondi_i32(TCG_COND_EQ, reserved_result, 0, fail_label);
+    tcg_temp_free_i32(reserved_result);
+
     tmp = load_reg(s, rt);
     switch(size) {
         case 0:
-            gen_st8(tmp, addr, context_to_mmu_index(s));
+            tcg_gen_qemu_st8_unsafe(tmp, addr, context_to_mmu_index(s));
             break;
         case 1:
-            gen_st16(tmp, addr, context_to_mmu_index(s));
+            tcg_gen_qemu_st16_unsafe(tmp, addr, context_to_mmu_index(s));
             break;
         case 2:
         case 3:
-            gen_st32(tmp, addr, context_to_mmu_index(s));
+            tcg_gen_qemu_st32_unsafe(tmp, addr, context_to_mmu_index(s));
             break;
         default:
             abort();
     }
+    tcg_temp_free_i32(tmp);
     if(size == 3) {
-        tcg_gen_addi_i32(addr, addr, 4);
+        TCGv addr_hi = tcg_temp_new_i32();
+        tcg_gen_addi_i32(addr_hi, addr, 4);
         tmp = load_reg(s, rt2);
-        gen_st32(tmp, addr, context_to_mmu_index(s));
+        tcg_gen_qemu_st32_unsafe(tmp, addr_hi, context_to_mmu_index(s));
+        tcg_temp_free_i32(tmp);
+        tcg_temp_free_i32(addr_hi);
     }
+    gen_store_table_set(cpu, addr);
     tcg_gen_movi_i32(cpu_R[rd], 0);
     tcg_gen_br(done_label);
+
     gen_set_label(fail_label);
     tcg_gen_movi_i32(cpu_R[rd], 1);
+
     gen_set_label(done_label);
-
-    tcg_gen_movi_i32(cpu_exclusive_val, -1);
-    tcg_gen_movi_i32(cpu_exclusive_high, -1);
-
-    gen_helper_cancel_reservation(cpu_env);
-    gen_helper_release_global_memory_lock(cpu_env);
+    gen_store_table_unlock(cpu, addr);
+    tcg_gen_movi_i32(cpu_reserved_address, 0);
+    tcg_gen_movi_i32(cpu_exclusive_val, 0);
 }
 
 static void disas_arm_insn(CPUState *env, DisasContext *s, uint32_t insn)
@@ -9353,6 +9325,8 @@ static void disas_arm_insn(CPUState *env, DisasContext *s, uint32_t insn)
                 }
                 if((insn & (1 << 22)) && !user) {
                     /* Restore CPSR from SPSR.  */
+                    tcg_gen_movi_i32(cpu_reserved_address, 0);
+                    tcg_gen_movi_i32(cpu_exclusive_val, 0);
                     tmp = load_cpu_field(spsr);
                     gen_set_cpsr(tmp, 0xffffffff);
                     tcg_temp_free_i32(tmp);
