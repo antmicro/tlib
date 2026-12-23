@@ -225,7 +225,7 @@ static void cpu_gen_code_inner(CPUState *env, TranslationBlock *tb)
                         MAX_OP_PER_INSTR);
         }
         opc_start_ptr = gen_opc_ptr;
-        if((gen_opc_ptr - tcg->gen_opc_buf) >= OPC_MAX_SIZE) {
+        if((gen_opc_ptr - tcg->gen_opc_buf) >= OPC_MAX_SIZE || tcg->ctx->nb_labels >= (TCG_MAX_LABELS - 256)) {
             break;
         }
         if(tb->icount >= max_tb_icount) {
