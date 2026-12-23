@@ -174,25 +174,37 @@ void HELPER(wsr_memctl)(CPUState *env, uint32_t v)
     env->sregs[MEMCTL] = v & env->config->memctl_mask;
 }
 
+/* ERI addresses of the Xtensa Debug Module's debug control register aliases. */
+#define ERI_DCRCLR    0x102008
+#define ERI_DCRSET    0x10200c
+#define DCR_ENABLEOCD (1u << 0)
+
+static bool is_debug_control(CPUState *env, uint32_t addr)
+{
+    return xtensa_option_enabled(env->config, XTENSA_OPTION_DEBUG_ERI) && (addr == ERI_DCRCLR || addr == ERI_DCRSET);
+}
+
 uint32_t HELPER(rer)(CPUState *env, uint32_t addr)
 {
-    //  I think we should implement it at C# level?
-    tlib_abortf("reading from external register not yet supported");
+    if(is_debug_control(env, addr)) {
+        return env->debug_control;
+    }
+    tlib_abortf("Reading from unsupported external register 0x%x", addr);
     return 0;
-    /*
-    return address_space_ldl(env->address_space_er, addr,
-                             MEMTXATTRS_UNSPECIFIED, NULL);
-    */
 }
 
 void HELPER(wer)(CPUState *env, uint32_t data, uint32_t addr)
 {
-    //  I think we should implement it at C# level?
-    tlib_abortf("writing to external register not yet supported");
-    /*
-    address_space_stl(env->address_space_er, addr, data,
-                      MEMTXATTRS_UNSPECIFIED, NULL);
-    */
+    /* Only EnableOCD is modelled. Do not silently accept requests for debug actions. */
+    if(is_debug_control(env, addr) && !(data & ~DCR_ENABLEOCD)) {
+        if(addr == ERI_DCRSET) {
+            env->debug_control |= data;
+        } else {
+            env->debug_control &= ~data;
+        }
+        return;
+    }
+    tlib_abortf("Unsupported external register write of 0x%x to 0x%x", data, addr);
 }
 
 void HELPER(simcall)(CPUState *env)
