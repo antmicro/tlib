@@ -8847,7 +8847,7 @@ static bool trans_ISB(DisasContext *s, arg_ISB *a)
      * any pending interrupts immediately.
      */
     gen_helper_invalidate_dirty_addresses_shared(cpu_env);
-    s->base.is_jmp = DISAS_TOO_MANY;
+    s->base.is_jmp = DISAS_UPDATE_EXIT;
     return true;
 }
 

@@ -1567,7 +1567,7 @@ static void handle_sync(DisasContext *s, uint32_t insn, unsigned int op1, unsign
              */
             gen_helper_invalidate_dirty_addresses_shared(cpu_env);
             reset_btype(s);
-            gen_goto_tb(s, 0, s->base.pc_next);
+            s->base.is_jmp = DISAS_UPDATE_EXIT;
             return;
 
         case 7: /* SB */
