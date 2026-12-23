@@ -142,7 +142,7 @@ void gen_ensure_entry_locked(CPUState *env, TCGv_guestptr guest_address, const c
 #endif
 }
 
-void gen_store_table_set(CPUState *env, TCGv_guestptr guest_address)
+static void gen_store_table_write_marker(CPUState *env, TCGv_guestptr guest_address, uint32_t marker)
 {
     //  There's no need for updating the hash table when there's only a single core present, since it already tracks its own
     //  reservations.
@@ -158,7 +158,7 @@ void gen_store_table_set(CPUState *env, TCGv_guestptr guest_address)
     TCGv_hostptr entry_address = tcg_temp_local_new_hostptr();
     gen_get_table_entry(env, entry_address, guest_address);
 
-    TCGv_i32 core_id = tcg_const_i32(get_core_id(env));
+    TCGv_i32 core_id = tcg_const_i32(marker);
 
     //  The entry address now points to the table entry for the core id, so store it there.
     //  Note that the table entry update occurs atomically, with a single store.
@@ -169,6 +169,16 @@ void gen_store_table_set(CPUState *env, TCGv_guestptr guest_address)
 
     tcg_temp_free_hostptr(entry_address);
     tcg_temp_free_i32(core_id);
+}
+
+void gen_store_table_set(CPUState *env, TCGv_guestptr guest_address)
+{
+    gen_store_table_write_marker(env, guest_address, get_core_id(env));
+}
+
+void gen_store_table_invalidate(CPUState *env, TCGv_guestptr guest_address)
+{
+    gen_store_table_write_marker(env, guest_address, HST_NO_CORE);
 }
 
 static void gen_store_table_lock_address(CPUState *env, TCGv_guestptr guest_address, tcg_target_long locked_address_offset)
