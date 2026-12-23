@@ -4888,8 +4888,12 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv_i32 addr, 
 
     s->is_ldex = true;
 
-    gen_store_table_lock(cpu, addr);
-    gen_store_table_set(cpu, addr);
+    TCGv_i64 addr64 = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    tcg_gen_extu_i32_i64(addr64, addr);
+    gen_store_table_translate(cpu, phys_addr, addr64, get_mem_index(s));
+    gen_store_table_lock(cpu, phys_addr);
+    gen_store_table_set(cpu, phys_addr);
     if(size == MO_64) {
         TCGv_i32 tmp2 = tcg_temp_new_i32();
         TCGv_i64 t64 = tcg_temp_new_i64();
@@ -4919,8 +4923,10 @@ static void gen_load_exclusive(DisasContext *s, int rt, int rt2, TCGv_i32 addr, 
     }
 
     store_reg(s, rt, tmp);
-    tcg_gen_extu_i32_i64(reserved_address, addr);
-    gen_store_table_unlock(cpu, addr);
+    tcg_gen_mov_i64(reserved_address, phys_addr);
+    gen_store_table_unlock(cpu, phys_addr);
+    tcg_temp_free_i64(phys_addr);
+    tcg_temp_free_i64(addr64);
 }
 
 /*
@@ -4946,7 +4952,11 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     int done = gen_new_label();
     int fail = gen_new_label();
     MemOp opc = size | MO_ALIGN | s->be_data;
-    gen_store_table_lock(cpu, addr);
+    TCGv_i64 addr64 = tcg_temp_local_new_i64();
+    TCGv_i64 phys_addr = tcg_temp_local_new_i64();
+    tcg_gen_extu_i32_i64(addr64, addr);
+    gen_store_table_translate(cpu, phys_addr, addr64, get_mem_index(s));
+    gen_store_table_lock(cpu, phys_addr);
 
     /*  A STREX may fail for two reasons: either there is no matching LDREX on
      *  the same address to pair with, or the reservation has been invalidated.
@@ -4980,7 +4990,7 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
      */
 
     int address_reserved = gen_new_label();
-    tcg_gen_brcond_i64(TCG_COND_EQ, reserved_address, addr, address_reserved);
+    tcg_gen_brcond_i64(TCG_COND_EQ, reserved_address, phys_addr, address_reserved);
 
     //  Didn't branch above, then the address wasn't reserved, so we fail...
     tcg_gen_br(fail);
@@ -4990,7 +5000,7 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //  Check if address is reserved.
     TCGv_i64 reserved_result = tcg_temp_new_i64();
 
-    gen_store_table_check(cpu, reserved_result, addr);
+    gen_store_table_check(cpu, reserved_result, phys_addr);
 
     //  If address is not reserved (i.e. reserved_result = 0), jump to fail block.
     tcg_gen_brcondi_i64(TCG_COND_EQ, reserved_result, 0, fail);
@@ -5033,7 +5043,7 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //      STREX clears the global monitor only if the STREX updates memory.
     //
     //  This means the hash table reservation is invalidated only at this point.
-    gen_store_table_set(cpu, addr);
+    gen_store_table_set(cpu, phys_addr);
     tcg_gen_movi_i32(cpu_R[rd], 0);
     tcg_temp_free_i32(t0);
     tcg_gen_br(done);
@@ -5042,7 +5052,9 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     tcg_gen_movi_i32(cpu_R[rd], 1);
     gen_set_label(done);
 
-    gen_store_table_unlock(cpu, addr);
+    gen_store_table_unlock(cpu, phys_addr);
+    tcg_temp_free_i64(phys_addr);
+    tcg_temp_free_i64(addr64);
     //  Regardless of success or failure, executing an STREX instruction invalidates any reservation held by this core.
     tcg_gen_movi_i64(reserved_address, 0);
 }
@@ -6975,10 +6987,14 @@ static bool op_swp(DisasContext *s, arg_SWP *a, MemOp opc)
     tcg_temp_free_i32(addr);
 
     tmp = load_reg(s, a->rt2);
-    gen_store_table_lock(cpu, taddr);
-    tcg_gen_atomic_xchg_i32(tmp, taddr, tmp, get_mem_index(s), opc);
-    gen_store_table_set(cpu, taddr);
-    gen_store_table_unlock(cpu, taddr);
+    int memidx = get_mem_index(s);
+    TCGv_guestptr phys_addr = tcg_temp_local_new();
+    gen_store_table_translate(cpu, phys_addr, taddr, memidx);
+    gen_store_table_lock(cpu, phys_addr);
+    tcg_gen_atomic_xchg_i32(tmp, taddr, tmp, memidx, opc);
+    gen_store_table_set(cpu, phys_addr);
+    gen_store_table_unlock(cpu, phys_addr);
+    tcg_temp_free(phys_addr);
     tcg_temp_free(taddr);
 
     store_reg(s, a->rt, tmp);
