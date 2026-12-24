@@ -1905,6 +1905,16 @@ static int v7m_prepare_exception_taken(CPUState *env, uint32_t *lr, bool secure_
                 bool additional_state_already_present = do_tailchain && !previous_exception_was_secure;
                 if((*lr & ARM_EXC_RETURN_DCRS_MASK) && !additional_state_already_present) {
                     tlib_printf(LOG_LEVEL_NOISY, "Pushing additional state context registers on stack");
+
+                    bool frame_stack_selected = do_tailchain;
+                    bool handler_secure = env->secure;
+                    bool handler_process_sp = false;
+                    if(frame_stack_selected) {
+                        switch_v7m_security_state(env, true);
+                        handler_process_sp = env->v7m.process_sp;
+                        switch_v7m_sp(env, (*lr & ARM_EXC_RETURN_MODE_MASK) && (*lr & ARM_EXC_RETURN_SPSEL_MASK));
+                    }
+
                     stack_status |= v7m_push(env, env->regs[11]);
                     stack_status |= v7m_push(env, env->regs[10]);
                     stack_status |= v7m_push(env, env->regs[9]);
@@ -1920,6 +1930,11 @@ static int v7m_prepare_exception_taken(CPUState *env, uint32_t *lr, bool secure_
                     /* Set SFTC bit */
                     integrity |= (*lr & ARM_EXC_RETURN_NFPCA_MASK) >> ARM_EXC_RETURN_NFPCA;
                     stack_status |= v7m_push(env, integrity);
+
+                    if(frame_stack_selected) {
+                        switch_v7m_sp(env, handler_process_sp);
+                        switch_v7m_security_state(env, handler_secure);
+                    }
 
                     /* On transition between security states, let's clear registers (RWBND) */
                     for(int i = 0; i <= 12; ++i) {
