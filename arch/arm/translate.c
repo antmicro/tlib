@@ -3490,6 +3490,10 @@ static int disas_vfp_insn(CPUState *env, DisasContext *s, uint32_t insn)
                     }
 
                     pass = (insn >> 21) & 1;
+                    if((insn & (1 << 23)) && !(insn & ARM_CP_RW_BIT) && pass && (rn & 1)) {
+                        /* VDUP to a Q register must use an even D register number. */
+                        return 1;
+                    }
                     if(insn & (1 << 22)) {
                         size = 0;
                         offset = ((insn >> 5) & 3) * 8;
