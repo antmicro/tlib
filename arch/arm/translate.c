@@ -3490,6 +3490,10 @@ static int disas_vfp_insn(CPUState *env, DisasContext *s, uint32_t insn)
                     }
 
                     pass = (insn >> 21) & 1;
+                    if((insn & (1 << 23)) && !(insn & ARM_CP_RW_BIT) && pass && (rn & 1)) {
+                        /* VDUP to a Q register must use an even D register number. */
+                        return 1;
+                    }
                     if(insn & (1 << 22)) {
                         size = 0;
                         offset = ((insn >> 5) & 3) * 8;
@@ -4846,6 +4850,10 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
         if(size == 3 && (interleave | spacing) != 1) {
             return 1;
         }
+        if((rd + spacing * (nregs - 1)) > 31) {
+            /* UNPREDICTABLE; UNDEF so that we don't access past the end of the register file. */
+            return 1;
+        }
         addr = tcg_temp_local_new_i32();
         load_reg_var(s, addr, rn);
         stride = (1 << size) * interleave;
@@ -4958,6 +4966,12 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
             if(nregs == 3 && a == 1) {
                 return 1;
             }
+            /* Bit 5 is the number of extra registers for VLD1 and the register stride for VLD2/3/4. */
+            stride = (insn & (1 << 5)) ? 2 : 1;
+            if((rd + (nregs == 1 ? stride - 1 : stride * (nregs - 1))) > 31) {
+                /* UNPREDICTABLE; UNDEF so that we don't write past the end of the register file. */
+                return 1;
+            }
             addr = tcg_temp_new_i32();
             load_reg_var(s, addr, rn);
             if(nregs == 1) {
@@ -4971,8 +4985,7 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
                 }
                 tcg_temp_free_i32(tmp);
             } else {
-                /* VLD2/3/4 to all lanes: bit 5 indicates register stride */
-                stride = (insn & (1 << 5)) ? 2 : 1;
+                /* VLD2/3/4 to all lanes */
                 for(reg = 0; reg < nregs; reg++) {
                     tmp = gen_load_and_replicate(s, addr, size);
                     tcg_gen_st_i32(tmp, cpu_env, neon_reg_offset(rd, 0));
@@ -6998,7 +7011,7 @@ static int disas_neon_data_insn(CPUState *env, DisasContext *s, uint32_t insn)
                         }
                         break;
                     case NEON_2RM_VCVT_F16_F32:
-                        if(!arm_feature(env, ARM_FEATURE_VFP_FP16) || q || (rm & 1)) {
+                        if(!(arm_feature(env, ARM_FEATURE_VFP_FP16) || arm_feature(env, ARM_FEATURE_VFP4)) || q || (rm & 1)) {
                             return 1;
                         }
                         tmp = tcg_temp_new_i32();
@@ -7021,7 +7034,7 @@ static int disas_neon_data_insn(CPUState *env, DisasContext *s, uint32_t insn)
                         tcg_temp_free_i32(tmp);
                         break;
                     case NEON_2RM_VCVT_F32_F16:
-                        if(!arm_feature(env, ARM_FEATURE_VFP_FP16) || q || (rd & 1)) {
+                        if(!(arm_feature(env, ARM_FEATURE_VFP_FP16) || arm_feature(env, ARM_FEATURE_VFP4)) || q || (rd & 1)) {
                             return 1;
                         }
                         tmp3 = tcg_temp_new_i32();
