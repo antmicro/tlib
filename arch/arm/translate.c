@@ -4846,6 +4846,10 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
         if(size == 3 && (interleave | spacing) != 1) {
             return 1;
         }
+        if((rd + spacing * (nregs - 1)) > 31) {
+            /* UNPREDICTABLE; UNDEF so that we don't access past the end of the register file. */
+            return 1;
+        }
         addr = tcg_temp_local_new_i32();
         load_reg_var(s, addr, rn);
         stride = (1 << size) * interleave;
@@ -4958,6 +4962,12 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
             if(nregs == 3 && a == 1) {
                 return 1;
             }
+            /* Bit 5 is the number of extra registers for VLD1 and the register stride for VLD2/3/4. */
+            stride = (insn & (1 << 5)) ? 2 : 1;
+            if((rd + (nregs == 1 ? stride - 1 : stride * (nregs - 1))) > 31) {
+                /* UNPREDICTABLE; UNDEF so that we don't write past the end of the register file. */
+                return 1;
+            }
             addr = tcg_temp_new_i32();
             load_reg_var(s, addr, rn);
             if(nregs == 1) {
@@ -4971,8 +4981,7 @@ static int disas_neon_ls_insn(CPUState *env, DisasContext *s, uint32_t insn)
                 }
                 tcg_temp_free_i32(tmp);
             } else {
-                /* VLD2/3/4 to all lanes: bit 5 indicates register stride */
-                stride = (insn & (1 << 5)) ? 2 : 1;
+                /* VLD2/3/4 to all lanes */
                 for(reg = 0; reg < nregs; reg++) {
                     tmp = gen_load_and_replicate(s, addr, size);
                     tcg_gen_st_i32(tmp, cpu_env, neon_reg_offset(rd, 0));
