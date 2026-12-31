@@ -46,9 +46,12 @@ static bool alloc_code_gen_buf_unified(uint64_t size)
 #if (defined(__linux__) || defined(__APPLE__))
 void free_code_gen_buf()
 {
-    //  If not using split buffers the second one will fail, but this causes no issues
     munmap(tcg_rw_buffer, code_gen_buffer_size + TCG_PROLOGUE_SIZE);
-    munmap(tcg_rx_buffer, code_gen_buffer_size + TCG_PROLOGUE_SIZE);
+    //  Without split buffers this is the same mapping. It must not be unmapped again:
+    //  another thread may have already mapped something else at this address
+    if(tcg_rx_buffer != tcg_rw_buffer) {
+        munmap(tcg_rx_buffer, code_gen_buffer_size + TCG_PROLOGUE_SIZE);
+    }
 }
 #endif
 
