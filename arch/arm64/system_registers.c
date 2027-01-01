@@ -1063,7 +1063,40 @@ void tlbi_print_stub_logs(CPUState *env, const ARMCPRegInfo *ri)
     }
 }
 
-WRITE_FUNCTION(64, ic_ialluis, helper_invalidate_dirty_addresses_shared(env))
+WRITE_FUNCTION(64, ic_ialluis, {
+    if(env->tb_broadcast_dirty) {
+        append_dirty_address(UINT64_MAX);
+        flush_dirty_addresses_list();
+        helper_invalidate_dirty_addresses_shared(env);
+    } else {
+        tb_flush(env);
+    }
+})
+
+WRITE_FUNCTION(64, ic_iallu, {
+    if(arm_current_el(env) == 1 && (arm_hcr_el2_eff(env) & HCR_FB)) {
+        write_ic_ialluis(env, info, value);
+        return;
+    }
+    tb_flush(env);
+})
+
+WRITE_FUNCTION(64, ic_ivau, {
+    target_ulong phys_addr = 0;
+    target_ulong page_size = 0;
+    int prot = 0;
+
+    if(get_phys_addr(env, value, ACCESS_DATA_LOAD, cpu_mmu_index(env), 0, true, &phys_addr, &prot, &page_size, 1) == TRANSLATE_SUCCESS ||
+       get_phys_addr(env, value, ACCESS_INST_FETCH, cpu_mmu_index(env), 0, true, &phys_addr, &prot, &page_size, 1) == TRANSLATE_SUCCESS) {
+        uint64_t page_start = phys_addr & TARGET_PAGE_MASK;
+        uint64_t phys_pc = page_start | (value & ~TARGET_PAGE_MASK);
+        if(env->tb_broadcast_dirty) {
+            append_dirty_address(phys_pc);
+            flush_dirty_addresses_list();
+        }
+        tb_invalidate_phys_page_range_inner(page_start, page_start | ~TARGET_PAGE_MASK, false, false);
+    }
+})
 
 //  TODO: Implement remaining TLBI instructions.
 WRITE_FUNCTION(64, tlbi_flush_all, {
@@ -1802,9 +1835,9 @@ ARMCPRegInfo aarch64_instructions[] = {
     ARM64_CP_REG_DEFINE(DC IVAC,                 1,   0,   7,   6,   1,  0, WO | INSTRUCTION | IGNORED)
     ARM64_CP_REG_DEFINE(DC ZVA,                  1,   3,   7,   4,   1,  0, WO | INSTRUCTION | ARM_CP_DC_ZVA)
     ARM64_CP_REG_DEFINE(DVP RCTX,                1,   3,   7,   3,   5,  0, WO | INSTRUCTION)
-    ARM64_CP_REG_DEFINE(IC IALLU,                1,   0,   7,   5,   0,  1, WO | INSTRUCTION | IGNORED)
+    ARM64_CP_REG_DEFINE(IC IALLU,                1,   0,   7,   5,   0,  1, WO | INSTRUCTION, WRITEFN(ic_iallu))
     ARM64_CP_REG_DEFINE(IC IALLUIS,              1,   0,   7,   1,   0,  0, WO | INSTRUCTION, WRITEFN(ic_ialluis))
-    ARM64_CP_REG_DEFINE(IC IVAU,                 1,   3,   7,   5,   1,  0, WO | INSTRUCTION | IGNORED)
+    ARM64_CP_REG_DEFINE(IC IVAU,                 1,   3,   7,   5,   1,  0, WO | INSTRUCTION, WRITEFN(ic_ivau))
     ARM64_CP_REG_DEFINE(TLBI ALLE1,              1,   4,   8,   7,   4,  1, WO | INSTRUCTION, WRITEFN(tlbi_flush_all))
     ARM64_CP_REG_DEFINE(TLBI ALLE1IS,            1,   4,   8,   3,   4,  1, WO | INSTRUCTION, WRITEFN(tlbi_flush_all))
     ARM64_CP_REG_DEFINE(TLBI ALLE1ISNXS,         1,   4,   9,   3,   4,  1, WO | INSTRUCTION, WRITEFN(tlbi_flush_all))

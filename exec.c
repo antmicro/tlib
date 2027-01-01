@@ -500,6 +500,7 @@ void tb_flush(CPUState *env1)
     /* XXX: flush processor icache at this point if cache flush is
        expensive */
     tb_flush_count++;
+    tb_invalidated_flag = 1;
 }
 
 /* invalidate one TB */

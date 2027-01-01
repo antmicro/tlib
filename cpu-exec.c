@@ -460,8 +460,12 @@ int cpu_exec(CPUState *env)
                         /* Restore PC.  */
                         cpu_pc_from_tb(env, tb);
                         next_tb = 0;
+                        tb_invalidated_flag = 0;
                         env->exception_index = EXCP_INTERRUPT;
                         cpu_loop_exit_without_hook(env);
+                    } else if(tb_invalidated_flag) {
+                        next_tb = 0;
+                        tb_invalidated_flag = 0;
                     }
                 }
                 env->current_tb = NULL;
