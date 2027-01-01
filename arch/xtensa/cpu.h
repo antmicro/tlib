@@ -113,6 +113,7 @@ enum {
     XTENSA_OPTION_DEBUG,
     XTENSA_OPTION_TRACE_PORT,
     XTENSA_OPTION_EXTERN_REGS,
+    XTENSA_OPTION_DEBUG_ERI,
 };
 
 //  User Registers (cpu->uregs).
@@ -519,6 +520,7 @@ typedef struct CPUState {
     uint64_t time_base;
     uint64_t ccount_time;
     uint32_t ccount_base;
+    uint32_t debug_control;
 
     int exception_taken;
     int yield_needed;
