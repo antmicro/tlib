@@ -62,6 +62,12 @@ uint32_t get_core_id(CPUState *env);
  */
 void gen_store_table_set(CPUState *env, TCGv_guestptr guest_address);
 
+/* Generates code to invalidate the hash table entry corresponding to the given
+ * `guest_address` by writing HST_NO_CORE, ensuring stores and atomic RMWs
+ * cannot resurrect an invalidated reservation held by the same core.
+ */
+void gen_store_table_invalidate(CPUState *env, TCGv_guestptr guest_address);
+
 /*
  * Generates code to check whether the hash table entry corresponding to the
  * given `guest_address` has been invalidated.

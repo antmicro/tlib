@@ -2614,9 +2614,9 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2, TCGv_i
     //
     //  This means the hash table reservation is invalidated only at this point.
     if(is_128_pair) {
-        gen_store_table_set(cpu, addr_high);
+        gen_store_table_invalidate(cpu, addr_high);
     }
-    gen_store_table_set(cpu, addr);
+    gen_store_table_invalidate(cpu, addr);
     //  Zero value in rd indicates STX success.
     tcg_gen_movi_i64(cpu_reg(s, rd), 0);
 
@@ -2656,7 +2656,7 @@ static void gen_compare_and_swap(DisasContext *s, int rs, int rt, int rn, int si
     clean_addr = gen_mte_check1(s, cpu_reg_sp(s, rn), true, rn != 31, size);
     gen_store_table_lock(cpu, clean_addr);
     tcg_gen_atomic_cmpxchg_i64_unsafe(tcg_rs, clean_addr, tcg_rs, tcg_rt, memidx, size | MO_ALIGN | s->be_data);
-    gen_store_table_set(cpu, clean_addr);
+    gen_store_table_invalidate(cpu, clean_addr);
     gen_store_table_unlock(cpu, clean_addr);
 }
 
@@ -2700,7 +2700,7 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
         }
         tcg_temp_free_i64(cmp);
 
-        gen_store_table_set(cpu, clean_addr);
+        gen_store_table_invalidate(cpu, clean_addr);
         gen_store_table_unlock(cpu, clean_addr);
     } else {
         TCGv_i64 d1 = tcg_temp_local_new_i64();
@@ -2741,8 +2741,8 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt, int rn, i
         tcg_temp_free_i64(d1);
         tcg_temp_free_i64(d2);
 
-        gen_store_table_set(cpu, clean_addr);
-        gen_store_table_set(cpu, clean_addr_high);
+        gen_store_table_invalidate(cpu, clean_addr);
+        gen_store_table_invalidate(cpu, clean_addr_high);
         gen_store_table_unlock_128(cpu, clean_addr, clean_addr_high);
 
         tcg_temp_free_i64(clean_addr_high);
@@ -3519,7 +3519,7 @@ static void disas_ldst_atomic(DisasContext *s, uint32_t insn, int size, int rt, 
      */
     gen_store_table_lock(cpu, clean_addr);
     fn(tcg_rt, clean_addr, tcg_rs, get_mem_index(s), mop);
-    gen_store_table_set(cpu, clean_addr);
+    gen_store_table_invalidate(cpu, clean_addr);
     gen_store_table_unlock(cpu, clean_addr);
 
     if((mop & MO_SIGN) && size != MO_64) {
