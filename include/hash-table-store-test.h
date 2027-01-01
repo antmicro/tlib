@@ -93,3 +93,10 @@ void gen_store_table_lock_128(CPUState *env, TCGv_guestptr guest_addr_low, TCGv_
  * This should match the addresses used when calling `gen_store_table_lock_pair()`
  */
 void gen_store_table_unlock_128(CPUState *env, TCGv_guestptr guest_addr_low, TCGv_guestptr guest_addr_high);
+
+/* Range-aware store-table lock/set/unlock helpers for multi-byte stores
+ * (`access_size` in bytes, e.g. 1/2/4/8) that may cross an 8-byte HST slot boundary.
+ */
+void gen_store_table_lock_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size);
+void gen_store_table_set_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size);
+void gen_store_table_unlock_range(CPUState *env, TCGv_guestptr guest_address, uint32_t access_size);
