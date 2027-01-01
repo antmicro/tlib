@@ -32,5 +32,8 @@ DEF_HELPER_3(handle_pre_opcode_execution_hook, void, i32, i64, i64)
 DEF_HELPER_3(handle_post_opcode_execution_hook, void, i32, i64, i64)
 
 DEF_HELPER_1(abort_message, void, ptr)
+#ifdef SUPPORTS_HST_ATOMICS
+DEF_HELPER_3(hst_virt_to_phys, tl, env, tl, i32)
+#endif
 
 #include "def-helper.h"
