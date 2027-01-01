@@ -56,7 +56,11 @@ void calculate_hst_mask(const CPUState *env)
 /* Get the address to the table entry (`entry_address`) for the given `guest_address` */
 static void gen_get_table_entry(CPUState *env, TCGv_hostptr entry_address, TCGv_guestptr guest_address)
 {
+#if HOST_LONG_BITS == 64 && TARGET_LONG_BITS == 32
+    tcg_gen_extu_i32_i64(entry_address, guest_address);
+#else
     tcg_gen_mov_tl(entry_address, guest_address);
+#endif
 
     tcg_gen_andi_i64(entry_address, entry_address, hst_guest_address_mask);
     //  As explained above, `entry_address` is now an offset into an entry of the store table
