@@ -190,7 +190,7 @@ int arch_tlb_fill(CPUState *env, target_ulong address, MMUAccessType access_type
         tlb_set_page(env, address & TARGET_PAGE_MASK, paddr & TARGET_PAGE_MASK, access, mmu_idx, page_size);
         return TRANSLATE_SUCCESS;
     }
-    return TRANSLATE_FAIL;
+    return ret;  //  the exception cause
 }
 
 void tlib_arch_dispose()
